@@ -327,6 +327,8 @@ export default function MeetingsTab({
   const [rawList, setRawList]   = useState('');
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const fileInputRef = useRef(null);
+  const mobileCsvInputRef = useRef(null);
+  const mobileSearchInputRef = useRef(null);
   const [results, setResults]   = useState(null);
   const [parsedParticipants, setParsedParticipants] = useState([]);
   const [attendeeSearchQuery, setAttendeeSearchQuery] = useState('');
@@ -1763,6 +1765,115 @@ export default function MeetingsTab({
     }
   }, [members, parsedParticipants]);
 
+  const handleAddMemberToAttendance = useCallback((memberOrName, isGuest = false) => {
+    if (!memberOrName) return;
+    let newEntry;
+    if (typeof memberOrName === 'object' && (memberOrName.fullName || memberOrName.firstName || memberOrName.lastName)) {
+      const m = memberOrName;
+      const cleanName = m.fullName || `${m.firstName || ''} ${m.lastName || ''}`.trim() || 'Członek koła';
+      const cleanIndex = String(m.index || m.index_number || m.nrIndeksu || '').trim();
+      newEntry = {
+        id: `p_member_${m.id || cleanIndex || Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        rawName: cleanName,
+        fullName: cleanName,
+        nrIndeksu: cleanIndex,
+        index: cleanIndex,
+        email: m.email || '',
+        member: m,
+        role: isGuest ? 'guest' : 'member',
+        roleDisplay: isGuest ? 'Gość' : 'Członek koła',
+        durationMinutes: 60,
+        durationStr: '60 min',
+        isEligible: true,
+        manualApproved: true,
+        hasManualOverride: true,
+        status: 'approved',
+      };
+    } else {
+      const name = String(memberOrName).trim();
+      if (!name) return;
+      newEntry = {
+        id: `p_custom_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        rawName: name,
+        fullName: name,
+        nrIndeksu: '',
+        index: '',
+        email: '',
+        role: isGuest ? 'guest' : 'member',
+        roleDisplay: isGuest ? 'Gość' : 'Uczestnik',
+        durationMinutes: 60,
+        durationStr: '60 min',
+        isEligible: true,
+        manualApproved: true,
+        hasManualOverride: true,
+        status: 'approved',
+      };
+    }
+
+    setParsedParticipants(prev => {
+      const exists = prev.some(p => {
+        if (newEntry.member && p.member && (p.member.id === newEntry.member.id || (p.index && p.index === newEntry.index))) return true;
+        const pName = (p.fullName || p.rawName || (p.member ? (p.member.fullName || `${p.member.firstName} ${p.member.lastName}`) : '')).trim().toLowerCase();
+        return pName === newEntry.fullName.trim().toLowerCase();
+      });
+      if (exists) {
+        showToast(`Uczestnik "${newEntry.fullName}" jest już na liście.`, 'info');
+        return prev;
+      }
+      showToast(`Dopisano "${newEntry.fullName}" (status: Obecny).`, 'success');
+      return [newEntry, ...prev];
+    });
+
+    setAttendeeSearchQuery('');
+  }, []);
+
+  const handleMobileCsvUpload = useCallback((e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const text = event.target?.result || '';
+        if (!text.trim()) {
+          showToast('Wskazany plik CSV jest pusty.', 'warning');
+          return;
+        }
+
+        const currentMeeting = currentSelectedMeeting || selectedMeeting || activeMeetings[0];
+        const { parsedList, matched, unmatched } = parseAttendanceInput(text, {
+          members,
+          supervisors: FACULTY_SUPERVISORS,
+          aliasesMap: {},
+          minDurationThreshold: minDurationThreshold || 15,
+        });
+
+        if (!parsedList || parsedList.length === 0) {
+          showToast('Nie rozpoznano żadnych uczestników w pliku CSV.', 'warning');
+          return;
+        }
+
+        setRawList(text);
+        setParsedParticipants(parsedList);
+        setResults({ matched, unmatched });
+
+        if (currentMeeting) {
+          const listKey = getStorageKey(`meeting_${currentMeeting.id || currentMeeting.code || currentMeeting.date}_list`);
+          try {
+            localStorage.setItem(listKey, text);
+          } catch {}
+        }
+
+        showToast(`Zaimportowano ${parsedList.length} uczestników z pliku CSV.`, 'success');
+      } catch (err) {
+        console.error('Błąd podczas parsowania CSV na telefonie:', err);
+        showToast(`Błąd odczytu pliku CSV: ${err.message || err}`, 'error');
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+    e.target.value = '';
+  }, [currentSelectedMeeting, selectedMeeting, activeMeetings, members, minDurationThreshold, getStorageKey]);
+
   const handleProcessAttendance = (overrideText = null) => {
     try {
       console.log("--- START PARSOWANIA SPOTKANIA ---");
@@ -2325,11 +2436,34 @@ export default function MeetingsTab({
     if (!attendeeSearchQuery.trim()) return parsedParticipants;
     const q = attendeeSearchQuery.toLowerCase().trim();
     return parsedParticipants.filter(p => {
-      const name = (p.member ? (p.member.fullName || `${p.member.firstName} ${p.member.lastName}`) : p.rawName || '').toLowerCase();
-      const idx = String(p.member?.index || '').toLowerCase();
+      const name = (p.fullName || p.rawName || p.name || (p.member ? (p.member.fullName || `${p.member.firstName} ${p.member.lastName}`) : '')).toLowerCase();
+      const idx = String(p.member?.index || p.nrIndeksu || p.index || '').toLowerCase();
       return name.includes(q) || idx.includes(q);
     });
   }, [parsedParticipants, attendeeSearchQuery]);
+
+  // Podpowiedzi z bazy członków koła do natychmiastowego dopisania jednym kliknięciem
+  const memberSuggestions = useMemo(() => {
+    const q = attendeeSearchQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return (members || [])
+      .filter(m => {
+        if (!m) return false;
+        const name = (m.fullName || `${m.firstName || ''} ${m.lastName || ''}`).trim().toLowerCase();
+        const idx = String(m.index || m.index_number || m.nrIndeksu || '').trim().toLowerCase();
+        if (name.includes(q) || (idx && idx.includes(q))) {
+          const isAlreadyAdded = parsedParticipants.some(p => {
+            if (p.member && p.member.id === m.id) return true;
+            if (idx && (String(p.index || p.nrIndeksu || '').trim().toLowerCase() === idx)) return true;
+            const pName = (p.fullName || p.rawName || '').trim().toLowerCase();
+            return pName && pName === name;
+          });
+          return !isAlreadyAdded;
+        }
+        return false;
+      })
+      .slice(0, 5);
+  }, [members, attendeeSearchQuery, parsedParticipants]);
 
   return (
     <div className="w-full max-w-full overflow-x-clip space-y-2.5 sm:space-y-3 -mt-2 sm:-mt-3 md:-mt-4">
@@ -3518,18 +3652,18 @@ export default function MeetingsTab({
             </div>
           }
           bodyClassName="p-0 flex flex-col flex-1 min-h-0 bg-slate-50"
+          footerClassName="px-3 py-2.5 justify-between"
           footer={
-            <div className="w-full flex items-center justify-between gap-3">
-              <div className="text-xs font-bold text-slate-700">
+            <div className="w-full flex items-center justify-between gap-2">
+              <div className="whitespace-nowrap text-xs font-medium text-slate-600">
                 <span>Zaznaczono: </span>
-                <span className="text-emerald-600 font-mono font-extrabold">{approvedParticipantsCount}</span>
-                <span className="text-slate-400 font-mono"> / {parsedParticipants.length}</span>
+                <span className="text-emerald-700 font-mono font-bold">{approvedParticipantsCount}/{parsedParticipants.length}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsMobileAttendanceModalOpen(false)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                  className="h-9 px-3.5 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition cursor-pointer flex items-center justify-center"
                 >
                   Zamknij
                 </button>
@@ -3540,10 +3674,9 @@ export default function MeetingsTab({
                     setIsMobileAttendanceModalOpen(false);
                   }}
                   disabled={isSavingAttendance || parsedParticipants.length === 0}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition shadow-sm flex items-center justify-center cursor-pointer"
                 >
-                  {isSavingAttendance ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                  <span>{isSavingAttendance ? 'Zapisywanie...' : 'Zapisz obecności'}</span>
+                  {isSavingAttendance ? <Loader2 size={14} className="animate-spin" /> : <span>Zapisz</span>}
                 </button>
               </div>
             </div>
@@ -3551,44 +3684,107 @@ export default function MeetingsTab({
         >
           {/* Pinned Search and Actions Header */}
           <div className="shrink-0 bg-white p-3 border-b border-slate-200 space-y-2">
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                value={attendeeSearchQuery}
-                onChange={(e) => setAttendeeSearchQuery(e.target.value)}
-                placeholder="Szukaj po nazwisku lub numerze indeksu..."
-                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              />
-              {attendeeSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setAttendeeSearchQuery('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
+            {/* Ukryty input do importu CSV na telefonie */}
+            <input
+              type="file"
+              ref={mobileCsvInputRef}
+              accept=".csv,.txt,text/csv,text/plain"
+              onChange={handleMobileCsvUpload}
+              className="hidden"
+            />
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] scrollbar-none">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="text"
+                  value={attendeeSearchQuery}
+                  onChange={(e) => setAttendeeSearchQuery(e.target.value)}
+                  placeholder="Szukaj po nazwisku lub numerze indeksu..."
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                />
+                {attendeeSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setAttendeeSearchQuery('')}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={handleLoadAllMembersAsParticipants}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1 border border-indigo-200 cursor-pointer transition active:scale-95"
-                title="Wczytaj wszystkich aktywnych członków koła do listy obecności"
+                onClick={() => {
+                  if (attendeeSearchQuery.trim()) {
+                    if (memberSuggestions.length > 0) {
+                      handleAddMemberToAttendance(memberSuggestions[0]);
+                    } else {
+                      handleAddMemberToAttendance(attendeeSearchQuery.trim(), true);
+                    }
+                  } else {
+                    mobileSearchInputRef.current?.focus();
+                  }
+                }}
+                className="h-8.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer shrink-0 active:scale-95"
+                title="Dopisz osobę do listy obecności"
               >
-                <UserPlus size={12} className="text-indigo-600" />
-                <span>Załaduj członków koła ({members.length})</span>
+                <Plus size={14} className="stroke-[2.5]" />
+                <span>Dodaj</span>
+              </button>
+            </div>
+
+            {/* Podpowiedzi z bazy członków SKN po wpisaniu w wyszukiwarkę */}
+            {memberSuggestions.length > 0 && (
+              <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-2 space-y-1.5 shadow-xs animate-in fade-in duration-100">
+                <p className="text-[10px] font-bold text-indigo-900 uppercase tracking-wide flex items-center gap-1">
+                  <UserPlus size={12} className="text-indigo-600" />
+                  Dopisz z bazy członków koła ({memberSuggestions.length}):
+                </p>
+                <div className="flex flex-col gap-1 max-h-36 overflow-y-auto">
+                  {memberSuggestions.map(m => (
+                    <button
+                      key={m.id || m.index || m.email}
+                      type="button"
+                      onClick={() => handleAddMemberToAttendance(m)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100/70 border border-indigo-100 flex items-center justify-between gap-2 text-xs transition cursor-pointer active:scale-[0.99]"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-800">{m.fullName || `${m.firstName} ${m.lastName}`}</span>
+                        {(m.index || m.nrIndeksu) && (
+                          <span className="text-[11px] text-indigo-600 font-mono ml-2">nr: {m.index || m.nrIndeksu}</span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                        <Plus size={11} /> Dodaj
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Pasek akcji na mobile: Wczytaj CSV oraz Pobierz z bazy Supabase */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 text-xs scrollbar-none">
+              <button
+                type="button"
+                onClick={() => mobileCsvInputRef.current?.click()}
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1.5 border border-emerald-200 cursor-pointer transition active:scale-95 shadow-2xs"
+                title="Wgraj plik CSV z pobranych plików telefonu"
+              >
+                <FileSpreadsheet size={14} className="text-emerald-600" />
+                <span>Wczytaj CSV</span>
               </button>
               <button
                 type="button"
                 onClick={handleFetchFromSheet}
                 disabled={fetchingSheet}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 border border-slate-200 disabled:opacity-50 cursor-pointer transition active:scale-95"
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1.5 border border-slate-200 disabled:opacity-50 cursor-pointer transition active:scale-95"
+                title="Wczytaj zapisane obecności z bazy Supabase"
               >
-                <Download size={12} className={fetchingSheet ? 'animate-spin' : ''} />
-                <span>{fetchingSheet ? 'Wczytywanie…' : 'Wczytaj z bazy'}</span>
+                <Download size={13} className={fetchingSheet ? 'animate-spin' : ''} />
+                <span>{fetchingSheet ? 'Pobieranie…' : 'Z bazy Supabase'}</span>
               </button>
             </div>
           </div>
@@ -3609,28 +3805,25 @@ export default function MeetingsTab({
                 <div className="space-y-2 max-w-xs mx-auto pt-1">
                   <button
                     type="button"
-                    onClick={handleLoadAllMembersAsParticipants}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition active:scale-95"
+                    onClick={() => mobileCsvInputRef.current?.click()}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition active:scale-95"
                   >
-                    <UserPlus size={15} />
-                    <span>Załaduj listę członków ({members.length})</span>
+                    <FileSpreadsheet size={16} />
+                    <span>Wczytaj plik CSV z telefonu</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setIsMobileAttendanceModalOpen(false);
-                      setIsModalOpen(true);
-                    }}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200 cursor-pointer transition active:scale-95"
+                    onClick={() => mobileSearchInputRef.current?.focus()}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-semibold text-xs flex items-center justify-center gap-2 border border-indigo-200 cursor-pointer transition active:scale-95"
                   >
-                    <FileSpreadsheet size={15} className="text-emerald-600" />
-                    <span>Wklej z Google Meet / Wgraj CSV</span>
+                    <Search size={15} className="text-indigo-600" />
+                    <span>Szukaj i dopisz z bazy członków</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleFetchFromSheet}
                     disabled={fetchingSheet}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-indigo-700 font-semibold text-xs flex items-center justify-center gap-2 border border-indigo-200 cursor-pointer transition active:scale-95"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200 cursor-pointer transition active:scale-95"
                   >
                     <Download size={15} className={fetchingSheet ? 'animate-spin' : ''} />
                     <span>Wczytaj obecności z bazy Supabase</span>
@@ -3638,10 +3831,28 @@ export default function MeetingsTab({
                 </div>
               </div>
             ) : filteredParticipants.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs bg-white rounded-2xl border border-slate-200">
-                <Search size={24} className="mx-auto mb-2 text-slate-300" />
-                <p className="font-semibold text-slate-700">Brak wyników wyszukiwania</p>
-                <p className="mt-1">Nie znaleziono uczestnika pasującego do &bdquo;{attendeeSearchQuery}&rdquo;.</p>
+              <div className="p-6 text-center text-slate-500 text-xs bg-white rounded-2xl border border-slate-200 space-y-3">
+                <Search size={24} className="mx-auto text-slate-300" />
+                <div>
+                  <p className="font-semibold text-slate-700">Brak osoby na liście tego spotkania</p>
+                  <p className="mt-0.5 text-slate-400">Nie znaleziono &bdquo;{attendeeSearchQuery}&rdquo; wśród obecnych.</p>
+                </div>
+                {attendeeSearchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (memberSuggestions.length > 0) {
+                        handleAddMemberToAttendance(memberSuggestions[0]);
+                      } else {
+                        handleAddMemberToAttendance(attendeeSearchQuery.trim(), true);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition active:scale-95"
+                  >
+                    <Plus size={14} />
+                    <span>Dopisz &bdquo;{attendeeSearchQuery}&rdquo; do spotkania</span>
+                  </button>
+                )}
               </div>
             ) : (
               filteredParticipants.map((p, idx) => {
