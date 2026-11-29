@@ -2833,16 +2833,16 @@ export default function MeetingsTab({
         {/* ── Main Content Area: Middle Column + Right Column ── */}
         <div className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 w-full flex-col xl:flex-row gap-4 items-start pl-0 lg:pl-3 pt-2 lg:pt-0`}>
           {/* ── Middle Column: Main Details & Editing Panel (flex-1) ── */}
-          <div className="flex-1 min-w-0 w-full space-y-4">
+          <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
           {!selectedMeeting ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 md:p-12 text-center text-slate-400 text-sm shadow-sm">
               <ClipboardList size={36} className="mx-auto mb-2 text-slate-300" />
               Wybierz spotkanie z listy po lewej stronie, aby edytować jego szczegóły, próg obecności lub przetworzyć dane z Google Meet.
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 md:p-5 space-y-4 shadow-sm">
-              {/* Mobile Back / Open Attendance Toolbar */}
-              <div className="lg:hidden flex items-center justify-between gap-2 p-2 bg-indigo-50/90 border border-indigo-200 rounded-xl mb-1 sticky top-14 z-20 backdrop-blur-md shadow-2xs">
+            <>
+              {/* Mobile Back / Open Attendance Toolbar (Zawsze nad kartą spotkania, bez nakładania się) */}
+              <div className="lg:hidden flex items-center justify-between gap-2 p-2 bg-indigo-50/90 border border-indigo-200 rounded-xl mb-3 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -2850,18 +2850,20 @@ export default function MeetingsTab({
                   }}
                   className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 px-3 py-1.5 rounded-lg bg-white border border-indigo-200 shadow-2xs cursor-pointer active:scale-95 transition"
                 >
-                  <ArrowLeft size={13} />
-                  <span>← Wróć do listy spotkań</span>
+                  <ArrowLeft size={14} className="shrink-0" />
+                  <span className="whitespace-nowrap">Wróć do listy</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsMobileAttendanceModalOpen(true)}
                   className="flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg shadow-2xs cursor-pointer active:scale-95 transition"
                 >
-                  <Users size={13} />
-                  <span>Weryfikacja obecności ({approvedParticipantsCount})</span>
+                  <Users size={14} className="shrink-0" />
+                  <span className="whitespace-nowrap">Weryfikacja obecności ({approvedParticipantsCount})</span>
                 </button>
               </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 md:p-5 flex flex-col gap-4 shadow-sm">
 
               {/* Selected Meeting Banner: 2-wierszowy nagłówek na mobile, koniec z ucinaniem tytułu */}
               <div className={`rounded-2xl p-3 sm:px-4 sm:py-3.5 border flex flex-col gap-2.5 ${
@@ -2994,9 +2996,9 @@ export default function MeetingsTab({
                       Obowiązkowe dla frekwencji: <strong className="text-emerald-700 font-bold">{countMandatory}</strong> | Pozostałe: <strong className="text-slate-700 font-bold">{countNonMandatory}</strong>
                     </p>
                   </div>
-                  <span className={`self-start sm:self-auto text-xs font-bold min-w-40 max-w-60 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border shrink-0 ${selectedTypeConfig.badgeClass}`}>
+                  <span className={`self-start sm:self-auto text-xs font-bold w-auto max-w-full sm:max-w-xs inline-flex items-center gap-1.5 px-3 py-1 rounded-full border shrink-0 ${selectedTypeConfig.badgeClass}`}>
                     <MeetingTypeVectorIcon typeId={selectedType} size={14} />
-                    <span className="flex-1 text-center truncate">{selectedTypeConfig.label}</span>
+                    <span className="text-left sm:text-center whitespace-normal leading-tight">{selectedTypeConfig.label}</span>
                   </span>
                 </div>
 
@@ -3424,6 +3426,7 @@ export default function MeetingsTab({
                 })()}
               </div>
             </div>
+            </>
           )}
         </div>
 
