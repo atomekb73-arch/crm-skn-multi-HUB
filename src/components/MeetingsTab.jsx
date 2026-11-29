@@ -34,6 +34,9 @@ import {
   Search,
   Users,
   Maximize2,
+  ArrowRight,
+  ArrowLeft,
+  UserPlus,
 } from 'lucide-react';
 import { MEETING_TYPES, getMeetingType, isMeetingEligibleForDenominator, getMeetingStatusInfo } from '../utils/meetingTypes';
 import {
@@ -148,6 +151,20 @@ function MeetingTypeVectorIcon({ typeId, size = 16 }) {
   }
 }
 
+// Helper to format date cleanly as DD.MM.YYYY, HH:MM for meeting cards
+export function formatMeetingCardDate(rawDate, rawTime, formattedDate) {
+  if (formattedDate && typeof formattedDate === 'string') {
+    return formattedDate.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3.$2.$1');
+  }
+  const dateStr = String(rawDate || '');
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('T')[0].split('-');
+    const time = rawTime ? `, ${rawTime}` : '';
+    return `${d}.${m}.${y}${time}`;
+  }
+  return dateStr;
+}
+
 // ── Memoized Single Meeting Card Component for Zero Re-render Overhead ────────
 const MeetingListItem = React.memo(function MeetingListItem({
   meeting: m,
@@ -176,15 +193,22 @@ const MeetingListItem = React.memo(function MeetingListItem({
   const isNewlyCreated = Boolean(m.isNewlyCreated);
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(m)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(m);
+        }
+      }}
       onDoubleClick={(e) => {
         e.stopPropagation();
         if (onEdit) onEdit(m);
       }}
-      title="Kliknij dwukrotnie, aby edytować dane spotkania"
-      className={`group w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-1.5 ${
+      title="Kliknij, aby otworzyć spotkanie i obecności. Dwuklik: edycja danych."
+      className={`group w-full text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-1.5 select-none ${
         isNewlyCreated
           ? 'border-purple-400 bg-purple-50/90 shadow-md ring-2 ring-purple-300'
           : isSelected
@@ -195,12 +219,21 @@ const MeetingListItem = React.memo(function MeetingListItem({
       }`}
     >
       {isNewlyCreated && (
-        <div className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-bold py-0.5 px-2 rounded-md flex items-center justify-between shadow-2xs">
-          <span className="flex items-center gap-1 truncate">
-            <Sparkles size={11} className="text-amber-300 shrink-0" />
-            <span>Właśnie dodane – uzupełnij obecności</span>
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(m, true);
+          }}
+          className="w-full bg-gradient-to-r from-purple-600 via-indigo-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 text-white text-[10px] font-bold py-1 px-2.5 rounded-md flex items-center justify-between shadow-2xs cursor-pointer transition-all active:scale-[0.99]"
+        >
+          <span className="flex items-center gap-1.5 truncate">
+            <Sparkles size={11} className="text-amber-300 shrink-0 animate-pulse" />
+            <span className="tracking-tight">Właśnie dodane – uzupełnij obecności</span>
           </span>
-          <span className="text-[9px] bg-white/20 px-1 rounded uppercase tracking-wider shrink-0 ml-1">NOWE</span>
+          <span className="flex items-center gap-1 text-[9px] bg-white/20 hover:bg-white/30 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ml-1">
+            <span>Uzupełnij</span>
+            <ArrowRight size={10} className="stroke-[2.5]" />
+          </span>
         </div>
       )}
       {/* Top Row: Code Pill + Date */}
@@ -221,8 +254,8 @@ const MeetingListItem = React.memo(function MeetingListItem({
             </span>
           )}
         </div>
-        <span className="text-[10px] font-mono text-slate-400 shrink-0 truncate max-w-[85px]">
-          {m.formattedDate || m.date || m.start_dt}
+        <span className="text-[10px] font-mono text-slate-500 font-medium shrink-0 ml-auto whitespace-nowrap pl-1">
+          {formatMeetingCardDate(m.date || m.startDate || m.start_dt, m.time, m.formattedDate)}
         </span>
       </div>
 
@@ -265,7 +298,7 @@ const MeetingListItem = React.memo(function MeetingListItem({
           </span>
         )}
       </div>
-    </button>
+    </div>
   );
 });
 
@@ -300,6 +333,8 @@ export default function MeetingsTab({
   const [fetchingSheet, setFetchingSheet] = useState(false);
   const [sheetFeedback, setSheetFeedback] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isMobileAttendanceModalOpen, setIsMobileAttendanceModalOpen] = useState(false);
+  const [mobileActiveView, setMobileActiveView] = useState('list');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
   // Counter that increments on every localStorage attendance mutation to force sidebar card re-renders
@@ -800,9 +835,21 @@ export default function MeetingsTab({
       }
     }
 
+    const parseToPlDate = (isoStr) => {
+      if (!isoStr) return '';
+      if (/^\d{4}-\d{2}-\d{2}/.test(isoStr)) {
+        const [y, m, d] = isoStr.split('-');
+        return `${d}.${m}.${y}`;
+      }
+      return isoStr;
+    };
+
+    const plStartDate = parseToPlDate(startDateVal);
+    const plEndDate = parseToPlDate(endDateVal);
+
     const formattedDateStr = (endDateVal && endDateVal > startDateVal)
-      ? `${startDateVal} — ${endDateVal} (${daysCount} dni)`
-      : `${startDateVal}, ${newMeetingForm.time || '18:00 - 19:30'}`;
+      ? `${plStartDate} — ${plEndDate} (${daysCount} dni)`
+      : `${plStartDate}, ${newMeetingForm.time || '18:00 - 19:30'}`;
 
     const orgId = currentOrg?.id || 'default';
 
@@ -947,7 +994,7 @@ export default function MeetingsTab({
       }));
 
       setIsAddModalOpen(false);
-      handleSelectMeeting(newMeeting);
+      handleSelectMeeting(newMeeting, true);
       setViewMode('active');
     }
   };
@@ -1434,7 +1481,7 @@ export default function MeetingsTab({
     }
   }, [getStorageKey, members, minDurationThreshold, processAttendanceFromLines]);
 
-  const handleSelectMeeting = useCallback((m) => {
+  const handleSelectMeeting = useCallback((m, forceOpenModal = false) => {
     if (!m) return;
     const mId = m.id || m.code || m.date;
     // 1. Natychmiastowa reakcja podświetlenia w UI (INP < 50 ms)
@@ -1448,6 +1495,13 @@ export default function MeetingsTab({
       setAttendeeSearchQuery('');
       loadMeetingAttendance(m);
     });
+
+    // 3. Natychmiastowe otwarcie modala obecności na mobile (< 1024px) lub przy jawnym wywołaniu
+    const isMobileWidth = typeof window !== 'undefined' && window.innerWidth < 1024;
+    if (forceOpenModal || isMobileWidth) {
+      setIsMobileAttendanceModalOpen(true);
+      setMobileActiveView('details');
+    }
   }, [loadMeetingAttendance]);
 
   function findMemberMatch(nameOrIndex) {
@@ -1615,6 +1669,46 @@ export default function MeetingsTab({
       toastSuccessMsg: 'Obecności zostały zapisane bezpośrednio w bazie Supabase!'
     });
   }
+
+  const handleLoadAllMembersAsParticipants = useCallback(() => {
+    if (!members || members.length === 0) {
+      showToast('Brak członków w bazie koła.');
+      return;
+    }
+    const activeMembers = members.filter(m => m && (m.status === 'active' || !m.status) && !isFormerMemberRecord(m));
+    const existingKeys = new Set(
+      parsedParticipants.map(p => (p.member?.index || p.nrIndeksu || p.index || p.fullName || p.rawName || '').trim().toLowerCase())
+    );
+
+    const newParticipantsToAdd = activeMembers
+      .filter(m => !existingKeys.has((m.index || m.index_number || m.fullName || `${m.firstName || ''} ${m.lastName || ''}`).trim().toLowerCase()))
+      .map((m, idx) => ({
+        id: `p_member_${m.id || m.index || idx}_${Date.now()}`,
+        rawName: m.fullName || `${m.firstName || ''} ${m.lastName || ''}`.trim() || 'Członek koła',
+        fullName: m.fullName || `${m.firstName || ''} ${m.lastName || ''}`.trim(),
+        nrIndeksu: m.index || m.index_number || '',
+        index: m.index || m.index_number || '',
+        email: m.email || '',
+        member: m,
+        role: 'member',
+        durationMinutes: 60,
+        durationStr: '60 min',
+        isEligible: false,
+        manualApproved: false,
+        hasManualOverride: true,
+        status: 'unmatched',
+      }));
+
+    if (parsedParticipants.length === 0) {
+      setParsedParticipants(newParticipantsToAdd);
+      showToast(`Załadowano listę ${newParticipantsToAdd.length} członków koła.`);
+    } else if (newParticipantsToAdd.length > 0) {
+      setParsedParticipants(prev => [...prev, ...newParticipantsToAdd]);
+      showToast(`Dopisano ${newParticipantsToAdd.length} członków koła do listy.`);
+    } else {
+      showToast('Wszyscy aktywni członkowie koła znajdują się już na liście.');
+    }
+  }, [members, parsedParticipants]);
 
   const handleProcessAttendance = (overrideText = null) => {
     try {
@@ -2467,6 +2561,29 @@ export default function MeetingsTab({
             </div>
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 md:p-5 space-y-4 shadow-sm">
+              {/* Mobile Back / Open Attendance Toolbar */}
+              <div className="lg:hidden flex items-center justify-between gap-2 p-2 bg-indigo-50/80 border border-indigo-200 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMeeting(null);
+                    setMobileActiveView('list');
+                  }}
+                  className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 shadow-2xs cursor-pointer active:scale-95 transition"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Wróć do listy spotkań</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileAttendanceModalOpen(true)}
+                  className="flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg shadow-2xs cursor-pointer active:scale-95 transition"
+                >
+                  <Users size={13} />
+                  <span>Lista obecności ({approvedParticipantsCount})</span>
+                </button>
+              </div>
+
               {/* Selected Meeting Banner with Inline Code Edit */}
               <div className={`flex items-center justify-between rounded-xl px-4 py-3 border ${
                 currentSelectedMeeting.isUpcoming
@@ -3249,6 +3366,242 @@ export default function MeetingsTab({
         </div>
         </div>
       </div>
+
+      {/* ── Mobile Attendance Modal (< 1024px Quick Mobile Check-off Panel) ── */}
+      {isMobileAttendanceModalOpen && selectedMeeting && (
+        <Modal
+          isOpen={isMobileAttendanceModalOpen}
+          onClose={() => setIsMobileAttendanceModalOpen(false)}
+          maxWidth="sm:max-w-xl"
+          height="h-[95dvh] sm:h-[88dvh]"
+          header={
+            <div className="px-4 py-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-900/50 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="px-2 py-0.5 rounded-md bg-indigo-500/30 text-indigo-300 font-mono text-xs font-bold border border-indigo-400/30 shrink-0">
+                  {currentSelectedMeeting?.code || selectedMeeting.code || 'M??'}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-white truncate" title={currentSelectedMeeting?.title || selectedMeeting.title}>
+                    {currentSelectedMeeting?.title || selectedMeeting.title || 'Lista obecności'}
+                  </h3>
+                  <p className="text-[10px] text-slate-300 font-mono mt-0.5 truncate">
+                    {formatMeetingCardDate(selectedMeeting.date || selectedMeeting.startDate, selectedMeeting.time, selectedMeeting.formattedDate)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileAttendanceModalOpen(false);
+                    setIsModalOpen(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                  title="Pełny edytor (wklejanie z Meet / CSV)"
+                >
+                  <FileSpreadsheet size={12} className="text-emerald-300" />
+                  <span className="hidden xs:inline">Pełny edytor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileAttendanceModalOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                  aria-label="Zamknij"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          }
+          bodyClassName="p-0 flex flex-col flex-1 min-h-0 bg-slate-50"
+          footer={
+            <div className="w-full flex items-center justify-between gap-3">
+              <div className="text-xs font-bold text-slate-700">
+                <span>Zaznaczono: </span>
+                <span className="text-emerald-600 font-mono font-extrabold">{approvedParticipantsCount}</span>
+                <span className="text-slate-400 font-mono"> / {parsedParticipants.length}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileAttendanceModalOpen(false)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  Zamknij
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleSaveSidebarAttendance();
+                    setIsMobileAttendanceModalOpen(false);
+                  }}
+                  disabled={isSavingAttendance || parsedParticipants.length === 0}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isSavingAttendance ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                  <span>{isSavingAttendance ? 'Zapisywanie...' : 'Zapisz obecności'}</span>
+                </button>
+              </div>
+            </div>
+          }
+        >
+          {/* Pinned Search and Actions Header */}
+          <div className="shrink-0 bg-white p-3 border-b border-slate-200 space-y-2">
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                value={attendeeSearchQuery}
+                onChange={(e) => setAttendeeSearchQuery(e.target.value)}
+                placeholder="Szukaj po nazwisku lub numerze indeksu..."
+                className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+              />
+              {attendeeSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setAttendeeSearchQuery('')}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] scrollbar-none">
+              <button
+                type="button"
+                onClick={handleLoadAllMembersAsParticipants}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1 border border-indigo-200 cursor-pointer transition active:scale-95"
+                title="Wczytaj wszystkich aktywnych członków koła do listy obecności"
+              >
+                <UserPlus size={12} className="text-indigo-600" />
+                <span>Załaduj członków koła ({members.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleFetchFromSheet}
+                disabled={fetchingSheet}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold flex items-center gap-1 border border-slate-200 disabled:opacity-50 cursor-pointer transition active:scale-95"
+              >
+                <Download size={12} className={fetchingSheet ? 'animate-spin' : ''} />
+                <span>{fetchingSheet ? 'Wczytywanie…' : 'Wczytaj z bazy'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable Attendees List */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-3 space-y-2">
+            {parsedParticipants.length === 0 ? (
+              <div className="p-6 text-center bg-white rounded-2xl border border-slate-200 space-y-4 my-2">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto shadow-2xs">
+                  <Users size={24} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-800">Brak wczytanych obecności</h4>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                    Wybierz najwygodniejszy sposób uzupełnienia obecności dla tego spotkania na smartfonie:
+                  </p>
+                </div>
+                <div className="space-y-2 max-w-xs mx-auto pt-1">
+                  <button
+                    type="button"
+                    onClick={handleLoadAllMembersAsParticipants}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition active:scale-95"
+                  >
+                    <UserPlus size={15} />
+                    <span>Załaduj listę członków ({members.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileAttendanceModalOpen(false);
+                      setIsModalOpen(true);
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs flex items-center justify-center gap-2 border border-slate-200 cursor-pointer transition active:scale-95"
+                  >
+                    <FileSpreadsheet size={15} className="text-emerald-600" />
+                    <span>Wklej z Google Meet / Wgraj CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFetchFromSheet}
+                    disabled={fetchingSheet}
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-indigo-700 font-semibold text-xs flex items-center justify-center gap-2 border border-indigo-200 cursor-pointer transition active:scale-95"
+                  >
+                    <Download size={15} className={fetchingSheet ? 'animate-spin' : ''} />
+                    <span>Wczytaj obecności z bazy Supabase</span>
+                  </button>
+                </div>
+              </div>
+            ) : filteredParticipants.length === 0 ? (
+              <div className="p-8 text-center text-slate-400 text-xs bg-white rounded-2xl border border-slate-200">
+                <Search size={24} className="mx-auto mb-2 text-slate-300" />
+                <p className="font-semibold text-slate-700">Brak wyników wyszukiwania</p>
+                <p className="mt-1">Nie znaleziono uczestnika pasującego do &bdquo;{attendeeSearchQuery}&rdquo;.</p>
+              </div>
+            ) : (
+              filteredParticipants.map((p, idx) => {
+                const isApproved = p.manualApproved;
+                const isSpeaker = p.role === 'speaker' || p.role === 'prelegent' || p.rola === 'speaker' || p.rola === 'prelegent' || p.isSpeaker || String(p.rawName || '').includes('[SPEAKER]');
+                const isSup = !isSpeaker && isSupervisorAttendee(p);
+                const isGuest = !isSpeaker && !isSup && (p.isGuest || p.role === 'guest' || p.rola === 'guest');
+                const studentIndex = p.member?.index || p.nrIndeksu || p.index;
+                const memberName = p.member?.fullName || p.fullName || p.rawName || p.name || 'Uczestnik';
+
+                return (
+                  <div
+                    key={p.id || `mob-part-${idx}`}
+                    onClick={() => handleToggleManualApproval(p.id)}
+                    className={`min-h-[44px] p-3 rounded-xl border text-xs flex items-center justify-between gap-3 transition-all cursor-pointer select-none active:scale-[0.99] ${
+                      isApproved
+                        ? 'bg-emerald-50/80 border-emerald-300 shadow-2xs ring-1 ring-emerald-200'
+                        : 'bg-white border-slate-200/90 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <span className="text-[11px] font-mono font-bold text-slate-400 w-5 text-right shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className={`font-semibold text-xs truncate leading-snug ${isApproved ? 'text-emerald-950 font-bold' : 'text-slate-900'}`}>
+                          {String(memberName)}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-mono mt-0.5">
+                          {studentIndex && !studentIndex.includes('[') && (
+                            <span className="text-slate-600 font-medium">Nr: {studentIndex}</span>
+                          )}
+                          {isSup && <span className="text-indigo-700 bg-indigo-100 font-bold px-1.5 py-0.2 rounded text-[9.5px]">Opiekun</span>}
+                          {isSpeaker && <span className="text-amber-700 bg-amber-100 font-bold px-1.5 py-0.2 rounded text-[9.5px]">Prelegent</span>}
+                          {isGuest && <span className="text-purple-700 bg-purple-100 font-medium px-1.5 py-0.2 rounded text-[9.5px]">Gość</span>}
+                          {p.durationStr && <span>· {p.durationStr}</span>}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleManualApproval(p.id);
+                        }}
+                        className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                          isApproved
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                        }`}
+                      >
+                        {isApproved ? <Check size={14} className="stroke-[3]" /> : null}
+                        <span>{isApproved ? 'Obecny' : 'Nieobecny'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Modal>
+      )}
 
       {/* ── Fullscreen Attendance Verification Modal ── */}
       {isModalOpen && selectedMeeting && (
