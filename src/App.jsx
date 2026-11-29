@@ -15,6 +15,7 @@ import {
   FileText,
   FolderKanban,
   Microscope,
+  Menu,
 } from 'lucide-react';
 import ManagementTab from './components/ManagementTab';
 import QuarantineTab from './components/QuarantineTab';
@@ -455,6 +456,18 @@ export default function App() {
   }, []);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isOrgDropdownOpen, setIsOrgDropdownOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+
+  // Mobile drawer body scroll lock
+  useEffect(() => {
+    if (isMobileDrawerOpen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [isMobileDrawerOpen]);
   const [reportsTarget, setReportsTarget] = useState({ member: null, docType: 'membership' });
 
   const handleNavigateToReports = useCallback((member, docType = 'membership') => {
@@ -3393,7 +3406,48 @@ export default function App() {
 
       {/* ── Header with Bulletproof Z-Index & Clean Responsive Tiering ─────────── */}
       <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-md sticky top-0 z-50 print:hidden w-full shadow-xs">
-        <div className="w-full max-w-[1850px] mx-auto px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3 xl:gap-4 min-h-[56px] sm:min-h-[64px]">
+        {/* MOBILE ONLY (< 768px): Kompaktowy, jednowierszowy górny pasek */}
+        <div className="flex md:hidden h-14 px-3 items-center justify-between w-full">
+          {/* Po lewej: małe kółko/logo koła + krótki kod/skrót koła + dyskretna zielona kropka statusu synchronizacji */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-[10.5px] text-white shadow-xs shrink-0 select-none ${
+              theme?.headerBadgeGradient || 'bg-gradient-to-br from-purple-700 via-violet-700 to-indigo-800'
+            }`}>
+              {theme?.badgeText || (currentOrg.id === 'uzaleznienia' ? 'UZAL' : currentOrg.id === 'psychoonkologia' ? 'ONKO' : currentOrg.id === 'skn_dzieci_i_mlodziezy' ? 'PDiM' : 'SEKS')}
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-extrabold text-xs text-slate-900 tracking-tight truncate">
+                {currentOrg.tag ? (currentOrg.tag.includes('SKN') ? currentOrg.tag : `SKN-${currentOrg.tag}`) : (theme?.badgeText ? `SKN-${theme.badgeText}` : 'SKN')}
+              </span>
+              <span
+                title={isSyncing ? 'Trwa synchronizacja...' : cloudSyncStatus.status === 'error' ? 'Błąd synchronizacji' : 'Zsynchronizowano'}
+                className="flex items-center shrink-0"
+              >
+                <span className={`w-2 h-2 rounded-full ${
+                  isSyncing
+                    ? 'bg-indigo-500 animate-pulse'
+                    : cloudSyncStatus.status === 'error'
+                      ? 'bg-rose-500'
+                      : 'bg-emerald-500'
+                }`} />
+              </span>
+            </div>
+          </div>
+
+          {/* Po prawej: jeden wyraźny przycisk Menu z ikoną hamburgera */}
+          <button
+            type="button"
+            onClick={() => setIsMobileDrawerOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-bold transition cursor-pointer border border-slate-200/80 shrink-0"
+            aria-label="Otwórz menu mobilne"
+          >
+            <Menu size={16} className="text-slate-700" />
+            <span>Menu</span>
+          </button>
+        </div>
+
+        {/* DESKTOP & TABLETS (>= 768px): Dotychczasowy pełny nagłówek bez żadnych zmian */}
+        <div className="hidden md:flex w-full max-w-[1850px] mx-auto px-3 sm:px-4 md:px-6 py-2.5 sm:py-3 flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3 xl:gap-4 min-h-[56px] sm:min-h-[64px]">
 
           {/* Row 1 on Mobile & Tablets (< 1280px): Logo & Multi-Tenant Organization Switcher */}
           <div className="flex items-center justify-between xl:justify-start gap-2 sm:gap-3 min-w-0 w-full xl:w-auto relative">
@@ -3553,6 +3607,171 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* ── Mobile Drawer (Wysuwany panel boczny dla telefonu, tylko < 768px) ── */}
+      {isMobileDrawerOpen && (
+        <div className="fixed inset-0 z-[100] md:hidden">
+          {/* Backdrop with click to close */}
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity duration-200"
+            onClick={() => setIsMobileDrawerOpen(false)}
+          />
+
+          {/* Drawer container sliding from right */}
+          <div className="fixed inset-y-0 right-0 w-[85%] max-w-sm bg-white shadow-2xl flex flex-col z-[101] animate-in slide-in-from-right duration-200">
+            {/* Drawer Header */}
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/80">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-xs shrink-0 select-none ${
+                  theme?.headerBadgeGradient || 'bg-gradient-to-br from-purple-700 to-indigo-800'
+                }`}>
+                  {theme?.badgeText || (currentOrg.id === 'uzaleznienia' ? 'UZAL' : currentOrg.id === 'psychoonkologia' ? 'ONKO' : currentOrg.id === 'skn_dzieci_i_mlodziezy' ? 'PDiM' : 'SEKS')}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-slate-900 truncate">{currentOrg.name}</h3>
+                  <p className="text-[10px] text-slate-500 font-mono">{currentOrg.tag || 'WSKZ'} • {academicYear}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+                aria-label="Zamknij menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Scrollable body with safe overscroll */}
+            <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-5">
+              {/* Section 1: Przełącznik koła naukowego */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
+                  <span>Wybierz Koło Naukowe</span>
+                  <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono">
+                    {accessibleOrganizations.length}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {accessibleOrganizations.map(org => {
+                    const isSelected = org.id === currentOrg.id;
+                    const orgTheme = getTenantTheme(org.id);
+                    return (
+                      <button
+                        key={org.id}
+                        type="button"
+                        onClick={() => {
+                          if (!canAccessOrg(org.id)) return;
+                          switchOrg(org.id);
+                          setIsMobileDrawerOpen(false);
+                          setToastMessage(`Przełączono kontekst: ${org.name}`);
+                        }}
+                        className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs text-left transition cursor-pointer border ${
+                          isSelected
+                            ? (orgTheme.dropdownSelectedClass || 'bg-indigo-50/90 text-indigo-950 font-bold border-indigo-200 shadow-xs')
+                            : 'text-slate-700 hover:bg-slate-50 border-slate-200/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-[11px] text-white shrink-0 shadow-2xs ${
+                            orgTheme.headerBadgeGradient || 'bg-gradient-to-br from-indigo-600 to-violet-700'
+                          }`}>
+                            {orgTheme.badgeText || (org.id === 'uzaleznienia' ? 'UZAL' : org.id === 'psychoonkologia' ? 'ONKO' : org.id === 'skn_dzieci_i_mlodziezy' ? 'PDiM' : 'SEKS')}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate font-bold leading-snug">{org.name}</p>
+                            <span className="text-[10px] text-slate-500 font-mono">{org.tag || 'WSKZ'}</span>
+                          </div>
+                        </div>
+                        {isSelected && (
+                          <CheckCircle2 size={16} className={`${orgTheme.dropdownSelectedIcon || 'text-indigo-600'} shrink-0`} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Section 2: Status synchronizacji + przycisk ręcznego odświeżenia */}
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 block">
+                  Synchronizacja & Odświeżanie
+                </span>
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60 space-y-3">
+                  <SyncIndicator
+                    status={isSyncing ? 'syncing' : cloudSyncStatus.status}
+                    lastSyncTime={cloudSyncStatus.lastSyncTime || lastSync}
+                    onRetry={() => handleRefreshData({ silent: false })}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRefreshData({ silent: false });
+                    }}
+                    disabled={loading || isSyncing}
+                    className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl ${theme?.primaryBtn || 'bg-indigo-600 hover:bg-indigo-700 text-white'} disabled:opacity-50 text-xs font-semibold shadow-xs transition cursor-pointer`}
+                  >
+                    <RefreshCw size={14} className={(loading || isSyncing) ? 'animate-spin' : ''} />
+                    <span>{isSyncing ? 'Synchronizacja w toku...' : 'Odśwież dane z chmury'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Section 3: Przycisk „Zainstaluj aplikację” (PWA) */}
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 block">
+                  Aplikacja mobilna (PWA)
+                </span>
+                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-600 font-medium">Zainstaluj na telefonie</span>
+                  <PwaInstallPrompt variant="button" />
+                </div>
+              </div>
+
+              {/* Section 4: Narzędzia i Profil */}
+              <div className="space-y-2 pt-3 border-t border-slate-100 pb-6">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1 block">
+                  Profil i administracja
+                </span>
+                <div className="space-y-2">
+                  <ProfileMenu onOpenSettings={() => {
+                    setIsMobileDrawerOpen(false);
+                    setIsSettingsOpen(true);
+                  }} />
+
+                  {(isSuperAdmin || (typeof canAdminOrg === 'function' && canAdminOrg(currentOrg?.id))) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileDrawerOpen(false);
+                        setIsSettingsOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/60 transition cursor-pointer"
+                    >
+                      <Settings size={15} className="text-slate-500" />
+                      <span>Ustawienia koła i uprawnień</span>
+                    </button>
+                  )}
+
+                  {isExclusiveGlobalSuperadmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileDrawerOpen(false);
+                        setIsSuperAdminPanelOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-bold border border-amber-400/40 transition cursor-pointer"
+                    >
+                      <ShieldCheck size={15} className="text-amber-300" />
+                      <span>Panel Administratora (RBAC)</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Error banner ───────────────────────────────────────────────────── */}
       {error && (

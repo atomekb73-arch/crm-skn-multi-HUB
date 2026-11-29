@@ -37,6 +37,8 @@ import {
   ArrowRight,
   ArrowLeft,
   UserPlus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { MEETING_TYPES, getMeetingType, isMeetingEligibleForDenominator, getMeetingStatusInfo } from '../utils/meetingTypes';
 import {
@@ -492,6 +494,7 @@ export default function MeetingsTab({
   const [meetingToEdit, setMeetingToEdit] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSavingNewMeeting, setIsSavingNewMeeting] = useState(false);
+  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
   const [newMeetingForm, setNewMeetingForm] = useState({
     code: '',
     title: '',
@@ -2321,98 +2324,144 @@ export default function MeetingsTab({
 
   return (
     <div className="w-full max-w-full overflow-x-clip space-y-2.5 sm:space-y-3 -mt-2 sm:-mt-3 md:-mt-4">
-      {/* Header controls for Academic Year & Calendar */}
+      {/* Header controls for Academic Year & Calendar (Zwijana karta na mobile, stała na desktopie) */}
       <div className="bg-white/95 backdrop-blur-md rounded-2xl p-2.5 sm:p-3 md:p-3.5 border border-slate-200 shadow-xs space-y-2.5 relative z-10">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
-              <Calendar size={18} className="text-indigo-600" />
-              Harmonogram & Kategoryzacja Spotkań
-            </h2>
-            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 flex items-center gap-2">
-              <span>Wszystkich spotkań: <strong>{activeMeetings.length}</strong></span>
-              <span>•</span>
-              <span className="text-emerald-700 font-medium">{upcomingCount} nadchodzących</span>
-              <span>•</span>
-              <span className="text-slate-500">{archivedCount} zakończonych</span>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {/* Academic Year Dropdown */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Rok:</span>
-              <select
-                value={academicYear}
-                onChange={e => onAcademicYearChange(e.target.value)}
-                className="text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 bg-slate-50 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 cursor-pointer"
-              >
-                {getAcademicYearOptions(2, 1).map(opt => (
-                  <option key={opt.value} value={opt.value}>
-                    Rok akademicki {opt.label}
-                  </option>
-                ))}
-                <option value="custom">Własny zakres dat...</option>
-              </select>
+        {/* Pasek zwijany na mobile (< 768px) */}
+        <div className="flex md:hidden items-center justify-between w-full">
+          <button
+            type="button"
+            onClick={() => setIsMobileFiltersOpen(prev => !prev)}
+            className="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
+            aria-expanded={isMobileFiltersOpen}
+          >
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Calendar size={16} />
             </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-800 truncate">
+                  Filtry i kalendarz ({activeMeetings.length} spotkań)
+                </span>
+                {isMobileFiltersOpen ? (
+                  <ChevronUp size={14} className="text-slate-500 shrink-0" />
+                ) : (
+                  <ChevronDown size={14} className="text-slate-500 shrink-0" />
+                )}
+              </div>
+              <p className="text-[10px] text-slate-500 truncate">
+                {academicYear === 'custom' ? 'Własny zakres dat' : `Rok ${academicYear}`} • {upcomingCount} nadchodzących
+              </p>
+            </div>
+          </button>
 
-            {/* Subcalendar Filter */}
-            <CalendarSelector
-              selectedSubcalendar={selectedSubcalendar || currentOrg?.subcalendarId || DEFAULT_CALENDAR_SUB_ID}
-              onSubcalendarChange={onSubcalendarChange}
-              subcalendars={subcalendars}
-            />
-
-            {/* Refresh Button */}
-            <button
-              onClick={onRefreshMeetings}
-              disabled={loadingMeetings}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all shadow-xs disabled:opacity-50 shrink-0 cursor-pointer w-full sm:w-auto min-h-[36px] sm:min-h-0"
-            >
-              <RefreshCw size={13} className={loadingMeetings ? 'animate-spin' : ''} />
-              <span className="sm:hidden">Odśwież</span>
-              <span className="hidden sm:inline">Odśwież kalendarz</span>
-            </button>
-          </div>
+          {/* Szybkie odświeżenie kalendarza na telefonie */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRefreshMeetings?.();
+            }}
+            disabled={loadingMeetings}
+            title="Szybkie odświeżenie kalendarza"
+            className="p-2 rounded-xl text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer disabled:opacity-50 shrink-0 border border-slate-200/80 ml-2"
+          >
+            <RefreshCw size={13} className={loadingMeetings ? 'animate-spin' : ''} />
+          </button>
         </div>
 
-        {/* Custom date range inputs */}
-        {academicYear === 'custom' && (
-          <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-slate-100 bg-slate-50/50 p-3 rounded-xl">
-            <div className="flex items-center gap-2">
-              <label htmlFor="custom-start-date" className="text-xs font-semibold text-slate-600">Data od:</label>
-              <input
-                id="custom-start-date"
-                name="customStartDate"
-                type="date"
-                value={customStartDate}
-                onChange={e => {
-                  const val = e.target.value;
-                  if (val && val.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(val) && parseInt(val.slice(0, 4), 10) >= 2020) {
-                    onCustomDateChange(val, customEndDate);
-                  }
-                }}
-                className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 font-medium"
-              />
+        {/* Zawartość filtrów: ZAWSZE rozwinięta na desktopie (md:block), zwijana na telefonie */}
+        <div className={`${isMobileFiltersOpen ? 'block' : 'hidden md:block'} space-y-2.5 pt-2.5 md:pt-0 border-t md:border-t-0 border-slate-100`}>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
+                <Calendar size={18} className="text-indigo-600" />
+                Harmonogram & Kategoryzacja Spotkań
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+                <span>Wszystkich spotkań: <strong>{activeMeetings.length}</strong></span>
+                <span>•</span>
+                <span className="text-emerald-700 font-medium">{upcomingCount} nadchodzących</span>
+                <span>•</span>
+                <span className="text-slate-500">{archivedCount} zakończonych</span>
+              </p>
             </div>
-            <div className="flex items-center gap-2">
-              <label htmlFor="custom-end-date" className="text-xs font-semibold text-slate-600">Data do:</label>
-              <input
-                id="custom-end-date"
-                name="customEndDate"
-                type="date"
-                value={customEndDate}
-                onChange={e => {
-                  const val = e.target.value;
-                  if (val && val.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(val) && parseInt(val.slice(0, 4), 10) >= 2020) {
-                    onCustomDateChange(customStartDate, val);
-                  }
-                }}
-                className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 font-medium"
+
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              {/* Academic Year Dropdown */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Rok:</span>
+                <select
+                  value={academicYear}
+                  onChange={e => onAcademicYearChange(e.target.value)}
+                  className="text-xs border border-slate-200 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 bg-slate-50 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 cursor-pointer"
+                >
+                  {getAcademicYearOptions(2, 1).map(opt => (
+                    <option key={opt.value} value={opt.value}>
+                      Rok akademicki {opt.label}
+                    </option>
+                  ))}
+                  <option value="custom">Własny zakres dat...</option>
+                </select>
+              </div>
+
+              {/* Subcalendar Filter */}
+              <CalendarSelector
+                selectedSubcalendar={selectedSubcalendar || currentOrg?.subcalendarId || DEFAULT_CALENDAR_SUB_ID}
+                onSubcalendarChange={onSubcalendarChange}
+                subcalendars={subcalendars}
               />
+
+              {/* Refresh Button */}
+              <button
+                onClick={onRefreshMeetings}
+                disabled={loadingMeetings}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-all shadow-xs disabled:opacity-50 shrink-0 cursor-pointer w-full sm:w-auto min-h-[36px] sm:min-h-0"
+              >
+                <RefreshCw size={13} className={loadingMeetings ? 'animate-spin' : ''} />
+                <span className="sm:hidden">Odśwież</span>
+                <span className="hidden sm:inline">Odśwież kalendarz</span>
+              </button>
             </div>
           </div>
-        )}
+
+          {/* Custom date range inputs */}
+          {academicYear === 'custom' && (
+            <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-slate-100 bg-slate-50/50 p-3 rounded-xl">
+              <div className="flex items-center gap-2">
+                <label htmlFor="custom-start-date" className="text-xs font-semibold text-slate-600">Data od:</label>
+                <input
+                  id="custom-start-date"
+                  name="customStartDate"
+                  type="date"
+                  value={customStartDate}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val && val.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(val) && parseInt(val.slice(0, 4), 10) >= 2020) {
+                      onCustomDateChange(val, customEndDate);
+                    }
+                  }}
+                  className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 font-medium"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="custom-end-date" className="text-xs font-semibold text-slate-600">Data do:</label>
+                <input
+                  id="custom-end-date"
+                  name="customEndDate"
+                  type="date"
+                  value={customEndDate}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val && val.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(val) && parseInt(val.slice(0, 4), 10) >= 2020) {
+                      onCustomDateChange(customStartDate, val);
+                    }
+                  }}
+                  className="text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 font-medium"
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Main Three-Column Master-Detail Layout with Resizable Sidebar */}
