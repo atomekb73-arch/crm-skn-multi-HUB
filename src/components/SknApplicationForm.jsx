@@ -766,7 +766,9 @@ export default function SknApplicationForm({ orgId: propOrgId = null }) {
         custom_fields: baseCustomFields,
       };
 
-      console.log('[SknApplicationForm] Wysyłanie rekordu do Supabase quarantine_submissions:', payload);
+      if (import.meta.env?.DEV) {
+        console.log('[SknApplicationForm] Wysyłanie wniosku do bazy dla organizacji:', targetOrgId);
+      }
 
       // Używamy klienta przypiętego do docelowego tenanta (x-organization-id = targetOrgId)
       // ORAZ nie wywołujemy .select() po .insert() (dla anon nie jest wymagane uprawnienie SELECT / RETURNING)

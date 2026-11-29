@@ -169,6 +169,7 @@ export default function QuarantineTab({
   onBatchSyncMembers,
 }) {
   const { currentOrg } = useOrg() || {};
+  const { isViewer } = useAuth() || {};
   const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'archive'
   const [dupeFilter, setDupeFilter] = useState('all'); // 'all' | 'unique' | 'dupes'
   const [selectedIds, setSelectedIds] = useState([]);
@@ -502,6 +503,10 @@ export default function QuarantineTab({
   }, [evaluatedQuarantine, selectedIds]);
 
   const handleSingleApprove = async (id) => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do zatwierdzania zgłoszeń.');
+      return;
+    }
     setApprovingIds(prev => new Set([...prev, id]));
     try {
       if (onApprove) {
@@ -517,6 +522,10 @@ export default function QuarantineTab({
   };
 
   const handleBulkApproveClick = async () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do zatwierdzania zgłoszeń.');
+      return;
+    }
     if (selectedIds.length === 0) return;
     setIsBulkApproving(true);
     try {
@@ -530,12 +539,20 @@ export default function QuarantineTab({
   };
 
   const handleBulkArchiveClick = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     if (selectedIds.length === 0) return;
     onBulkArchive(selectedIds);
     setSelectedIds([]);
   };
 
   const handleArchiveAllDuplicates = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     const duplicateIds = evaluatedQuarantine.filter(q => q.isDuplicate).map(q => q.id);
     if (duplicateIds.length === 0) return;
     onBulkArchive(duplicateIds, 'duplicate');
@@ -543,6 +560,10 @@ export default function QuarantineTab({
   };
 
   const handleArchiveAllResignations = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     const resignationIds = evaluatedQuarantine.filter(q => q.isResignation).map(q => q.id);
     if (resignationIds.length === 0) return;
     onBulkArchive(resignationIds, 'resignation');
@@ -550,12 +571,20 @@ export default function QuarantineTab({
   };
 
   const handleConfirmSingleArchive = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     if (!archiveModalEntry) return;
     onArchive(archiveModalEntry.id);
     setArchiveModalEntry(null);
   };
 
   const handleConfirmSingleDelete = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     if (!deleteModalEntry) return;
     onPermanentDeleteArchive(deleteModalEntry);
     setSelectedArchiveIds(prev => prev.filter(id => id !== deleteModalEntry.id));
@@ -565,6 +594,10 @@ export default function QuarantineTab({
   // ── Handler: Zapis nowego członka dodanego ręcznie ─────────────────────────
   const handleSaveNewMember = async (e) => {
     if (e) e.preventDefault();
+    if (isViewer) {
+      setAddMemberError('Konto w trybie tylko do odczytu. Nie masz uprawnień do dodawania członków.');
+      return;
+    }
     if (isAddingMember) return;
     setAddMemberError('');
 

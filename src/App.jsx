@@ -118,7 +118,7 @@ try {
 }
 
 export default function App() {
-  const { user, isAuthenticated, isSuperAdmin, hasFullAccess, canAccessOrg, canAdminOrg, revalidateSessionAccess } = useAuth();
+  const { user, isAuthenticated, isSuperAdmin, isViewer, hasFullAccess, canAccessOrg, canAdminOrg, revalidateSessionAccess } = useAuth();
   const { currentOrg, organizations, switchOrg, getStorageKey, theme } = useOrg();
   const isExclusiveGlobalSuperadmin = Boolean(
     isAuthenticated &&
@@ -1997,6 +1997,10 @@ export default function App() {
   // ── Member Edit & Real-time GAS Atomic Edit Sync ─────────────────────────
   // ── Member Edit & Real-time Supabase SSOT Atomic Edit Sync ─────────────────────────
   async function handleSaveMember(updatedMember) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     if (!updatedMember) return;
     const rawIndex = String(updatedMember.nrIndeksu || updatedMember.index || updatedMember.cleanIndex || '').replace(/\D/g, '').trim();
 
@@ -2194,6 +2198,10 @@ export default function App() {
 
   // ── Manual Member Onboarding Handler (Supabase SSOT) ────────────────
   async function handleAddMember(newMember) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     if (!newMember) return;
     const rawIndex = String(newMember.index || newMember.nrIndeksu || newMember.cleanIndex || '').replace(/\D/g, '').trim();
 
@@ -2317,6 +2325,10 @@ export default function App() {
 
   // ── Member Status Toggle / Setter (Aktywni vs Goście vs Rezygnacja) ────────
   async function handleToggleStatus(id, explicitStatus = null) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const member = members.find(m => m.id === id);
     if (!member) return;
     const rawIndex = String(member.nrIndeksu || member.index || member.cleanIndex || member.id || '').replace(/\D/g, '').trim();
@@ -2368,6 +2380,10 @@ export default function App() {
 
   // ── Revert Member Back to Quarantine (Cofnięcie zatwierdzenia) ────────────
   async function handleRevertToQuarantine(id) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const member = members.find(m => m.id === id);
     if (!member) return;
     const rawIndex = String(member.nrIndeksu || member.index || member.cleanIndex || member.id || '').replace(/\D/g, '').trim();
@@ -2439,6 +2455,10 @@ export default function App() {
 
   // ── Move Member to Archive (Duplikat / Usunięcie z Zarządzania) ──
   async function handleArchiveMember(memberOrId, reason = 'duplicate') {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const member = typeof memberOrId === 'object' && memberOrId !== null
       ? memberOrId
       : (members.find(m => m.id === memberOrId) || quarantine.find(q => q.id === memberOrId));
@@ -2499,6 +2519,10 @@ export default function App() {
 
   // ── Bulk Mark Graduates as Former Members (Przenieś absolwentów do Byłych / Oznacz jako Absolwent) ────
   async function handleBulkMarkGraduates(memberIds) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     if (!memberIds || !memberIds.length) return;
     const targetMembers = members.filter(m => memberIds.includes(m.id));
 
@@ -2526,6 +2550,10 @@ export default function App() {
 
   // ── Bulk Archive Graduates (Przenieś absolwentów do Archiwum) ───────
   async function handleBulkArchiveGraduates(memberIds) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     if (!memberIds || !memberIds.length) return;
     const targetMembers = members.filter(m => memberIds.includes(m.id));
 
@@ -2552,6 +2580,10 @@ export default function App() {
 
   // ── Quarantine Handlers (Supabase SSOT) ──────
   async function handleApprove(id) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const now = new Date();
     const entry = (Array.isArray(quarantine) ? quarantine : []).find(q => q.id === id);
     if (!entry) return;
@@ -2648,6 +2680,10 @@ export default function App() {
   }
 
   async function handleBulkApprove(ids) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const now = new Date();
     const currentOrgCleanId = (currentOrg?.id === 'skn-template' ? 'skn_seksuologii' : currentOrg?.id) || 'skn_seksuologii';
     const entriesToApprove = (Array.isArray(quarantine) ? quarantine : []).filter(q => ids.includes(q.id));
@@ -2755,6 +2791,10 @@ export default function App() {
   }
 
   async function handleArchive(id) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const entry = typeof id === 'object' && id !== null
       ? id
       : ((Array.isArray(quarantine) ? quarantine : []).find(q => q.id === id) || (Array.isArray(members) ? members : []).find(m => m.id === id));
@@ -2813,6 +2853,10 @@ export default function App() {
   }
 
   async function handleBulkArchive(ids, reason = 'duplicate') {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const entriesToArchive = (Array.isArray(quarantine) ? quarantine : []).filter(q => ids.includes(q.id));
     if (entriesToArchive.length === 0) return;
 
@@ -2877,6 +2921,10 @@ export default function App() {
   }
 
   async function handleRestoreArchive(idOrStudent) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const rawIndex = String(
       (typeof idOrStudent === 'object' && idOrStudent !== null
         ? (idOrStudent.nrIndeksu || idOrStudent.index || idOrStudent.cleanIndex || idOrStudent.index_number || idOrStudent.id)
@@ -2928,7 +2976,9 @@ export default function App() {
         console.error('[handleRestoreArchive] Błąd Supabase podczas przywracania:', error);
         throw error;
       }
-      console.log('DIAGNOSTYKA SUPABASE - Przywrócono rekord do kwarantanny:', data);
+      if (import.meta.env?.DEV) {
+        console.log('DIAGNOSTYKA SUPABASE - Przywrócono rekord do kwarantanny');
+      }
 
       // Bezpieczeństwo SSOT: usunięcie z tabeli members, aby student nie widniał w Zarządzaniu
       if (targetIndex) {
@@ -2981,6 +3031,10 @@ export default function App() {
   }
 
   async function handleBulkRestoreArchive(ids) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     if (!ids || ids.length === 0) return;
     const idSet = new Set(ids.map(i => String(i || '').trim()));
 
@@ -3088,6 +3142,10 @@ export default function App() {
   }
 
   async function handlePermanentDeleteArchive(idOrStudent) {
+    if (isViewer) {
+      setToastMessage('Brak uprawnień. Twoje konto jest w trybie tylko do odczytu.');
+      return;
+    }
     const rawIndex = String(
       (typeof idOrStudent === 'object' && idOrStudent !== null
         ? (idOrStudent.nrIndeksu || idOrStudent.index || idOrStudent.cleanIndex || idOrStudent.index_number || idOrStudent.id)

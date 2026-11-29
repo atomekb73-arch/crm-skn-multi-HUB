@@ -31,6 +31,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { VectorRingIndicator } from './VectorIcons';
+import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useAcademicYear } from '../context/AcademicYearContext';
 import { saveResearchToGAS, fetchResearchFromDB } from '../services/googleSheets';
@@ -43,6 +44,7 @@ const isProjectLike = (type) =>
 
 export default function ResearchTab({ members = [] }) {
   const { currentOrg, getStorageKey } = useOrg();
+  const { isViewer } = useAuth() || {};
   const currentOrgCleanId = (currentOrg?.id === 'skn-template' ? 'skn_seksuologii' : currentOrg?.id) || 'skn_seksuologii';
   const { academicYear } = useAcademicYear();
   // Storage Keys for Research and Trash (Soft Delete)
@@ -193,6 +195,10 @@ export default function ResearchTab({ members = [] }) {
   };
 
   const handleSyncToSheets = async () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu.');
+      return;
+    }
     setIsSyncing(true);
     setSyncSuccess(false);
     console.log('[Supabase] Wysyłam żądanie zapisu dorobku do bazy Supabase dla:', currentOrgCleanId);
@@ -437,6 +443,10 @@ export default function ResearchTab({ members = [] }) {
   // Handle Save (Form submit with GAS sync and loading state)
   const handleSaveItem = async (e) => {
     e.preventDefault();
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do edycji dorobku.');
+      return;
+    }
     if (!formState.title.trim()) {
       showToast('Wpisz tytuł osiągnięcia / projektu!');
       return;
@@ -521,6 +531,10 @@ export default function ResearchTab({ members = [] }) {
 
   // Handle Soft Delete -> Move to Trash (usuwa także ewentualne stare kopie tego samego klucza biznesowego)
   const handleSoftDelete = (item) => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     const targetBizKey = getDorobekBusinessKey(item, currentOrgCleanId);
     const updated = items.filter((i) => {
       if (i.id === item.id) return false;
@@ -537,6 +551,10 @@ export default function ResearchTab({ members = [] }) {
 
   // Restore item from Trash
   const handleRestoreFromTrash = (trashId) => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     const found = trashItems.find(t => t.id === trashId);
     if (!found) return;
     const cleanItem = { ...found };
@@ -550,6 +568,10 @@ export default function ResearchTab({ members = [] }) {
 
   // Permanent Delete from Trash
   const handlePermanentDelete = (trashId) => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     const updatedTrash = trashItems.filter(t => t.id !== trashId);
     saveTrashItems(updatedTrash);
     showToast('Pozycja została trwale usunięta z Kosza.');
@@ -557,6 +579,10 @@ export default function ResearchTab({ members = [] }) {
 
   // Handle Clear All -> Moves all active items to Trash
   const handleClearAllToTrash = () => {
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do modyfikacji.');
+      return;
+    }
     if (items.length === 0) return;
     const now = new Date().toISOString();
     const newTrash = [...items.map(i => ({ ...i, deletedAt: now })), ...trashItems];

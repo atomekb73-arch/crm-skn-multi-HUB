@@ -298,10 +298,12 @@ export async function saveQuarantineDecisionToGAS({
   nrIndeksu,
   status = 'Zatwierdzony',
   dataDecyzji,
-  autor = 'Administrator CRM'
+  autor = 'Administrator CRM',
+  orgId = null
 }) {
   const cleanNr = String(nrIndeksu || '').replace(/\D/g, '').trim() || String(nrIndeksu || '').trim();
-  await supabase
+  const cleanOrg = orgId ? normalizeOrg(orgId) : (typeof window !== 'undefined' ? (localStorage.getItem('crm_skn_current_org_id') || localStorage.getItem('crm_active_org_id')) : null);
+  let q = supabase
     .from('quarantine_submissions')
     .update({
       decision_status: status,
@@ -309,17 +311,22 @@ export async function saveQuarantineDecisionToGAS({
       decision_author: autor
     })
     .eq('index_number', cleanNr);
+  if (cleanOrg) {
+    q = q.eq('organization_id', cleanOrg);
+  }
+  await q;
   return { status: 'success' };
 }
 
-export async function saveQuarantineDecisionsBatchToGAS(decyzje = []) {
+export async function saveQuarantineDecisionsBatchToGAS(decyzje = [], orgId = null) {
   for (const d of decyzje) {
     const cleanNr = String(d?.nrIndeksu || d?.index || '').replace(/\D/g, '').trim();
     if (cleanNr) {
       await saveQuarantineDecisionToGAS({
         nrIndeksu: cleanNr,
         status: d?.status || 'Zatwierdzony',
-        autor: d?.autor || 'Administrator CRM'
+        autor: d?.autor || 'Administrator CRM',
+        orgId: orgId || d?.orgId
       });
     }
   }
