@@ -37,6 +37,7 @@ import {
 import { formatPhone, formatEmail, splitEmails, maskSingleEmail } from '../utils/rodoMasking';
 import EditMemberModal from './EditMemberModal';
 import WelcomeMailModal from './WelcomeMailModal';
+import Modal from './ui/Modal';
 import { getAliasesFromStorage, saveAliasesToStorage } from '../utils/storage';
 import { initialMembers as seedMembers } from '../data/seedMembers';
 import { exportArrayToXlsx } from '../utils/exportToExcel';
@@ -793,99 +794,125 @@ export default function QuarantineTab({
       )}
 
       {/* ── Single Archive Confirmation Modal ──────────────────────────────── */}
-      {archiveModalEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-xl border border-slate-100 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <Archive size={20} />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Odrzucić i przenieść zgłoszenie do Archiwum?</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Wniosek kandydata <strong className="font-semibold text-slate-800">{archiveModalEntry.fullName || archiveModalEntry.firstName || 'Kandydat'}</strong> (nr indeksu: <strong className="font-mono text-slate-800">{archiveModalEntry.index || archiveModalEntry.cleanIndex || archiveModalEntry.nrIndeksu || 'Brak'}</strong>) zostanie odrzucony i przeniesiony do podzakładki <strong>Archiwum / Odrzucone</strong>. Decyzja zostanie zarejestrowana w bazie Supabase.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setArchiveModalEntry(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmSingleArchive}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
-              >
-                Odrzuć i przenieś do archiwum
-              </button>
-            </div>
+      <Modal
+        isOpen={!!archiveModalEntry}
+        onClose={() => setArchiveModalEntry(null)}
+        title="Odrzucić i przenieść zgłoszenie do Archiwum?"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Archive size={20} />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setArchiveModalEntry(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmSingleArchive}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+            >
+              Odrzuć i przenieś do archiwum
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Wniosek kandydata <strong className="font-semibold text-slate-800">{archiveModalEntry?.fullName || archiveModalEntry?.firstName || 'Kandydat'}</strong> (nr indeksu: <strong className="font-mono text-slate-800">{archiveModalEntry?.index || archiveModalEntry?.cleanIndex || archiveModalEntry?.nrIndeksu || 'Brak'}</strong>) zostanie odrzucony i przeniesiony do podzakładki <strong>Archiwum / Odrzucone</strong>. Decyzja zostanie zarejestrowana w bazie Supabase.
+        </p>
+      </Modal>
 
       {/* ── Permanent Delete Confirmation Modal ────────────────────────────── */}
-      {deleteModalEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-md w-full shadow-xl border border-slate-100 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
-                <Trash2 size={20} />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Trwale usunąć zgłoszenie?</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Rekord studenta <strong className="font-semibold text-slate-800">{deleteModalEntry.fullName || deleteModalEntry.firstName}</strong> zostanie trwale usunięty z bazy archiwum. Ta operacja jest nieodwracalna.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                onClick={() => setDeleteModalEntry(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-              >
-                Anuluj
-              </button>
-              <button
-                onClick={handleConfirmSingleDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-colors"
-              >
-                Trwale usuń
-              </button>
-            </div>
+      <Modal
+        isOpen={!!deleteModalEntry}
+        onClose={() => setDeleteModalEntry(null)}
+        title="Trwale usunąć zgłoszenie?"
+        subtitle="Ta operacja jest nieodwracalna"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+            <Trash2 size={20} />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteModalEntry(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmSingleDelete}
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+            >
+              Trwale usuń
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Rekord studenta <strong className="font-semibold text-slate-800">{deleteModalEntry?.fullName || deleteModalEntry?.firstName}</strong> zostanie trwale usunięty z bazy archiwum.
+        </p>
+      </Modal>
 
       {/* ── Modal: Ręczne dodanie nowego członka koła ──────────────────────── */}
-      {showAddMemberModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl p-4 sm:p-6 max-w-lg w-full shadow-2xl border border-slate-100 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-8">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-800 flex items-center justify-center">
-                  <UserPlus size={18} />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Ręczne dodanie nowego członka koła</h3>
-                  <p className="text-[11px] text-slate-500">Zarejestruj studenta bezpośrednio w bazie Supabase CRM</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddMemberModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveNewMember} className="space-y-3.5">
+      <Modal
+        isOpen={showAddMemberModal}
+        onClose={() => setShowAddMemberModal(false)}
+        title="Ręczne dodanie nowego członka koła"
+        subtitle="Zarejestruj studenta bezpośrednio w bazie Supabase CRM"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-800 flex items-center justify-center">
+            <UserPlus size={18} />
+          </div>
+        }
+        maxWidth="sm:max-w-lg"
+        onSubmit={handleSaveNewMember}
+        bodyClassName="p-4 sm:p-6 space-y-3.5 pb-8"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={isAddingMember}
+              onClick={() => setShowAddMemberModal(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="submit"
+              disabled={isAddingMember || Boolean(duplicateIndexFound) || Boolean(duplicateEmailFound)}
+              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+              title={
+                duplicateIndexFound || duplicateEmailFound
+                  ? 'Popraw zduplikowane dane przed zapisem'
+                  : 'Zapisz nowego członka koła'
+              }
+            >
+              {isAddingMember ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Zapisywanie do rejestru...</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus size={14} />
+                  <span>Zapisz członka koła</span>
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
               {addMemberError && (
                 <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 flex items-center gap-2">
                   <AlertCircle size={15} className="text-rose-600 shrink-0" />
@@ -1092,7 +1119,7 @@ export default function QuarantineTab({
                     name="newMemberStatus"
                     value={newMemberForm.status}
                     onChange={(e) => setNewMemberForm({ ...newMemberForm, status: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    className="w-full truncate pr-8 px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                   >
                     <option value="active">Aktywny (Zatwierdzony członek koła)</option>
                     <option value="guest">Gość (Wolny słuchacz)</option>
@@ -1115,44 +1142,7 @@ export default function QuarantineTab({
                   </label>
                 </div>
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={isAddingMember}
-                  onClick={() => setShowAddMemberModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  Anuluj
-                </button>
-                <button
-                  type="submit"
-                  disabled={isAddingMember || Boolean(duplicateIndexFound) || Boolean(duplicateEmailFound)}
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title={
-                    duplicateIndexFound || duplicateEmailFound
-                      ? 'Popraw zduplikowane dane przed zapisem'
-                      : 'Zapisz nowego członka koła'
-                  }
-                >
-                  {isAddingMember ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>Zapisywanie do rejestru...</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus size={14} />
-                      <span>Zapisz członka koła</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* ── Header View Switcher Tabs ────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-slate-200 pb-4 print:hidden no-print">

@@ -57,6 +57,7 @@ import {
 import { ACADEMIC_YEARS, getAcademicYearKey, getAcademicYearOptions } from '../utils/academicYear';
 import { getAcademicYearFromDate } from '../utils/helpers';
 import AttendanceModal from './AttendanceModal';
+import Modal from './ui/Modal';
 import CalendarSelector, { DEFAULT_CALENDAR_SUB_ID } from './CalendarSelector';
 import { createPortal } from 'react-dom';
 import { OfficialMeetingMinutesTemplate, formatPolishAttendeeCount } from './DocumentTemplates';
@@ -3345,73 +3346,116 @@ export default function MeetingsTab({
       )}
 
       {/* ── Reset Reprocess Confirmation Modal ── */}
-      {showResetConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 sm:p-6 max-w-md w-full space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-3 text-amber-600">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Nadpisanie zweryfikowanej listy</h3>
-                <p className="text-xs text-slate-500 font-mono truncate max-w-xs">{selectedMeeting?.title}</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed bg-amber-50/70 p-3 rounded-xl border border-amber-200">
-              ⚠️ <strong>Uwaga:</strong> Lista obecności dla tego spotkania została już zweryfikowana i zapisana. Czy na pewno chcesz wczytać surowy tekst od nowa? Spowoduje to utratę wprowadzonych ręcznych dopasowań i ról.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowResetConfirm(false);
-                  handleProcessAttendance();
-                }}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-sm cursor-pointer"
-              >
-                Tak, przetwórz od nowa
-              </button>
-            </div>
+      <Modal
+        isOpen={showResetConfirm}
+        onClose={() => setShowResetConfirm(false)}
+        title="Nadpisanie zweryfikowanej listy"
+        subtitle={selectedMeeting?.title}
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-600">
+            <AlertTriangle size={22} />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowResetConfirm(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowResetConfirm(false);
+                handleProcessAttendance();
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-sm cursor-pointer"
+            >
+              Tak, przetwórz od nowa
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-600 leading-relaxed bg-amber-50/70 p-3 rounded-xl border border-amber-200">
+          ⚠️ <strong>Uwaga:</strong> Lista obecności dla tego spotkania została już zweryfikowana i zapisana. Czy na pewno chcesz wczytać surowy tekst od nowa? Spowoduje to utratę wprowadzonych ręcznych dopasowań i ról.
+        </p>
+      </Modal>
 
       {/* ── Meeting Protocol / Minutes Modal ── */}
-      {isProtocolModalOpen && selectedMeeting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[95vh] min-h-[88vh] flex flex-col overflow-hidden font-sans">
-            
-            {/* Modal Header */}
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center">
-                  <FileSpreadsheet size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold tracking-tight">Protokół Posiedzenia Koła Naukowego</h3>
-                  <p className="text-[11px] text-slate-400">Oficjalna dokumentacja formalno-merytoryczna spotkania</p>
-                </div>
+      <Modal
+        isOpen={isProtocolModalOpen && !!selectedMeeting}
+        onClose={() => setIsProtocolModalOpen(false)}
+        maxWidth="max-w-4xl"
+        height="h-[95dvh] sm:h-[88dvh]"
+        header={
+          <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center">
+                <FileSpreadsheet size={18} />
               </div>
+              <div>
+                <h3 className="text-sm font-bold tracking-tight">Protokół Posiedzenia Koła Naukowego</h3>
+                <p className="text-[11px] text-slate-400">Oficjalna dokumentacja formalno-merytoryczna spotkania</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsProtocolModalOpen(false)}
+              className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        }
+        footerClassName="bg-slate-50 border-t border-slate-200 p-3 sm:px-6 sm:py-4 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={handleSaveProtocolToDocsRepo}
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer min-h-[38px] sm:min-h-0"
+              title="Dodaje protokół jako oficjalny dokument do Repozytorium Dokumentów i Rejestru Uchwał"
+            >
+              <FolderPlus className="w-5 h-5 shrink-0" size={20} />
+              <span className="sm:hidden">Zapisz w Dzienniku</span>
+              <span className="hidden sm:inline">Zapisz w Dzienniku Dokumentów Koła</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={handleSaveProtocol}
+                className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-2 transition cursor-pointer min-h-[38px] sm:min-h-0"
+              >
+                <Save className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" size={18} />
+                <span className="sm:hidden">Zapisz</span>
+                <span className="hidden sm:inline">Zapisz zmiany</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintProtocol}
+                className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition cursor-pointer min-h-[38px] sm:min-h-0"
+              >
+                <Printer className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" size={18} />
+                <span className="sm:hidden">Drukuj</span>
+                <span className="hidden sm:inline">Drukuj Protokół (PDF)</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setIsProtocolModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition cursor-pointer"
+                className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer min-h-[38px] sm:min-h-0"
               >
-                <X size={18} />
+                Zamknij
               </button>
             </div>
-
-            {/* Modal Scrollable Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-4 text-xs">
+          </>
+        }
+      >
               {protocolSaveStatus && (
                 <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-800 font-semibold flex items-center gap-2 animate-in fade-in">
                   <CheckCircle2 size={18} className="text-emerald-600 shrink-0 w-5 h-5" />
@@ -3596,87 +3640,47 @@ export default function MeetingsTab({
                   />
                 </label>
               </div>
-            </div>
-
-            {/* Modal Footer Actions */}
-            <div className="p-3 sm:px-6 sm:py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={handleSaveProtocolToDocsRepo}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-300 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer min-h-[38px] sm:min-h-0"
-                title="Dodaje protokół jako oficjalny dokument do Repozytorium Dokumentów i Rejestru Uchwał"
-              >
-                <FolderPlus className="w-5 h-5 shrink-0" size={20} />
-                <span className="sm:hidden">Zapisz w Dzienniku</span>
-                <span className="hidden sm:inline">Zapisz w Dzienniku Dokumentów Koła</span>
-              </button>
-
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-                <button
-                  type="button"
-                  onClick={handleSaveProtocol}
-                  className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-2 transition cursor-pointer min-h-[38px] sm:min-h-0"
-                >
-                  <Save className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" size={18} />
-                  <span className="sm:hidden">Zapisz</span>
-                  <span className="hidden sm:inline">Zapisz zmiany</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handlePrintProtocol}
-                  className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition cursor-pointer min-h-[38px] sm:min-h-0"
-                >
-                  <Printer className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" size={18} />
-                  <span className="sm:hidden">Drukuj</span>
-                  <span className="hidden sm:inline">Drukuj Protokół (PDF)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsProtocolModalOpen(false)}
-                  className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer min-h-[38px] sm:min-h-0"
-                >
-                  Zamknij
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* ── Modal: ➕ Dodaj nowe spotkanie ───────────────────────────────── */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                  {meetingToEdit ? <Edit3 size={18} /> : <Plus size={18} />}
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-800">
-                    {meetingToEdit ? 'Edytuj spotkanie / wydarzenie' : 'Dodaj nowe spotkanie'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {meetingToEdit ? 'Edycja parametrów i szczegółów wybranego wydarzenia' : 'Ręczne utworzenie spotkania w harmonogramie Koła'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                  setMeetingToEdit(null);
-                }}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveNewMeeting} className="space-y-3.5">
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setMeetingToEdit(null);
+        }}
+        title={meetingToEdit ? 'Edytuj spotkanie / wydarzenie' : 'Dodaj nowe spotkanie'}
+        subtitle={meetingToEdit ? 'Edycja parametrów i szczegółów wybranego wydarzenia' : 'Ręczne utworzenie spotkania w harmonogramie Koła'}
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+            {meetingToEdit ? <Edit3 size={18} /> : <Plus size={18} />}
+          </div>
+        }
+        maxWidth="sm:max-w-xl"
+        onSubmit={handleSaveNewMeeting}
+        bodyClassName="p-4 sm:p-6 space-y-4 pb-8"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAddModalOpen(false);
+                setMeetingToEdit(null);
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5"
+            >
+              {meetingToEdit ? <Save size={14} /> : <Plus size={14} />}
+              <span>{meetingToEdit ? 'Zapisz zmiany w spotkaniu' : 'Dodaj spotkanie'}</span>
+            </button>
+          </>
+        }
+      >
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-3">
                   <label htmlFor="new-meeting-code-input" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
@@ -3797,10 +3801,10 @@ export default function MeetingsTab({
                     name="newMeetingEventMode"
                     value={newMeetingForm.eventMode || 'stacjonarnie'}
                     onChange={(e) => setNewMeetingForm(prev => ({ ...prev, eventMode: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-800 cursor-pointer"
+                    className="w-full truncate pr-8 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-800 cursor-pointer"
                   >
                     <option value="stacjonarnie">🏫 Stacjonarnie (na uczelni / delegacja)</option>
-                    <option value="online">💻 Online (Google Meet / MS Teams / Zoom)</option>
+                    <option value="online">💻 Online (Meet / Teams / Zoom)</option>
                     <option value="hybrydowo">🌐 Hybrydowo (Stacjonarnie i Online)</option>
                   </select>
                 </div>
@@ -3845,17 +3849,17 @@ export default function MeetingsTab({
                   name="newMeetingDefaultType"
                   value={newMeetingForm.defaultType}
                   onChange={(e) => setNewMeetingForm(prev => ({ ...prev, defaultType: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium cursor-pointer"
+                  className="w-full truncate pr-8 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium cursor-pointer"
                 >
                   <optgroup label="Status / Charakter spotkania">
                     <option value="mandatory">◯ Obowiązkowe (wliczane do frekwencji certyfikatu)</option>
                     <option value="optional">◯ Nieobowiązkowe / Dodatkowe (dla chętnych)</option>
-                    <option value="project">🔧 Spotkanie projektowe / techniczne (prace zespołów)</option>
-                    <option value="trigger_warning">◯ Trigger Warning (nieobowiązkowe – tematyka wrażliwa)</option>
+                    <option value="project">🔧 Projektowe / techniczne (prace zespołów)</option>
+                    <option value="trigger_warning">◯ Trigger Warning (nieobowiązkowe – wrażliwa tematyka)</option>
                     <option value="internal">◯ Wewnętrzne Zarządzanie (organizacyjne)</option>
                   </optgroup>
                   <optgroup label="Format / Kategoria wydarzenia">
-                    <option value="conference_passive">Konferencja / Dyskusja (udział bierny / słuchacz)</option>
+                    <option value="conference_passive">Konferencja / Dyskusja (bierny / słuchacz)</option>
                     <option value="workshop_external">Warsztat / Szkolenie</option>
                   </optgroup>
                 </select>
@@ -3921,133 +3925,125 @@ export default function MeetingsTab({
                   })}
                 </div>
               </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddModalOpen(false);
-                    setMeetingToEdit(null);
-                  }}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
-                >
-                  Anuluj
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5"
-                >
-                  {meetingToEdit ? <Save size={14} /> : <Plus size={14} />}
-                  <span>{meetingToEdit ? 'Zapisz zmiany w spotkaniu' : 'Dodaj spotkanie'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* ── Modal: ⚠️ Ostrzeżenie przed przeniesieniem do Kosza ───────────── */}
-      {meetingToTrash && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-4 sm:p-6 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
-                <Trash2 size={20} className="text-rose-600" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-800">⚠️ Przenieść spotkanie do Kosza?</h3>
-                <p className="text-xs text-slate-500">Bezpieczne usunięcie (Soft Delete)</p>
-              </div>
-            </div>
-
-            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 text-xs text-slate-700 space-y-1.5">
-              <div>
-                Spotkanie <strong className="text-indigo-900 font-mono">[{meetingToTrash.code || meetingToTrash.id}]</strong> - <strong>{meetingToTrash.title}</strong> oraz powiązane listy obecności zostaną ukryte.
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Będziesz mógł je w każdej chwili przywrócić z Kosza bez utraty danych obecności.
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setMeetingToTrash(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmMoveToTrash}
-                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 size={13} />
-                <span>Przenieś do kosza</span>
-              </button>
-            </div>
+      <Modal
+        isOpen={!!meetingToTrash}
+        onClose={() => setMeetingToTrash(null)}
+        title="⚠️ Przenieść spotkanie do Kosza?"
+        subtitle="Bezpieczne usunięcie (Soft Delete)"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0 text-rose-600">
+            <Trash2 size={20} className="text-rose-600" />
+          </div>
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setMeetingToTrash(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmMoveToTrash}
+              className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 size={13} />
+              <span>Przenieś do kosza</span>
+            </button>
+          </>
+        }
+      >
+        <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+          <div>
+            Spotkanie <strong className="text-indigo-900 font-mono">[{meetingToTrash?.code || meetingToTrash?.id}]</strong> - <strong>{meetingToTrash?.title}</strong> oraz powiązane listy obecności zostaną ukryte.
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Będziesz mógł je w każdej chwili przywrócić z Kosza bez utraty danych obecności.
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* ── Modal: Definitywne trwałe usunięcie z Kosza ──────────────────── */}
-      {meetingToPermanentDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 max-w-md w-full p-4 sm:p-6 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
-                <AlertTriangle size={20} className="text-rose-600" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-800">Trwałe usunięcie spotkania</h3>
-                <p className="text-xs text-rose-600 font-medium">Operacja jest nieodwracalna</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-600">
-              Czy na pewno chcesz bezpowrotnie usunąć spotkanie <strong className="text-slate-900">[{meetingToPermanentDelete.code || meetingToPermanentDelete.id}] {meetingToPermanentDelete.title}</strong>? Rekord zniknie z Kosza.
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setMeetingToPermanentDelete(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmPermanentDelete}
-                className="px-4 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 shadow-sm transition cursor-pointer"
-              >
-                Definitywnie usuń
-              </button>
-            </div>
+      <Modal
+        isOpen={!!meetingToPermanentDelete}
+        onClose={() => setMeetingToPermanentDelete(null)}
+        title="Trwałe usunięcie spotkania"
+        subtitle="Operacja jest nieodwracalna"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0 text-rose-600">
+            <AlertTriangle size={20} className="text-rose-600" />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setMeetingToPermanentDelete(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmPermanentDelete}
+              className="px-4 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 shadow-sm transition cursor-pointer"
+            >
+              Definitywnie usuń
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-600">
+          Czy na pewno chcesz bezpowrotnie usunąć spotkanie <strong className="text-slate-900">[{meetingToPermanentDelete?.code || meetingToPermanentDelete?.id}] {meetingToPermanentDelete?.title}</strong>? Rekord zniknie z Kosza.
+        </p>
+      </Modal>
 
       {/* ── Modal potwierdzenia trwałego usunięcia obecności z Google Sheets ── */}
-      {showClearConfirmModal && selectedMeeting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-rose-200 p-4 sm:p-6 max-w-lg w-full space-y-5 animate-in zoom-in-95 duration-150">
-            
-            {/* Nagłówek z ikoną ostrzegawczą */}
-            <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 text-rose-600 shadow-2xs">
-                <Trash2 size={22} />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Wyczyścić bazę obecności dla tego spotkania?
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Operacja trwale usunie zarejestrowane obecności z bazy danych Supabase.
-                </p>
-              </div>
-            </div>
-
+      <Modal
+        isOpen={showClearConfirmModal && !!selectedMeeting}
+        onClose={() => setShowClearConfirmModal(false)}
+        title="Wyczyścić bazę obecności dla tego spotkania?"
+        subtitle="Operacja trwale usunie zarejestrowane obecności z bazy danych Supabase."
+        icon={
+          <div className="w-11 h-11 rounded-2xl bg-rose-100 border border-rose-200 flex items-center justify-center shrink-0 text-rose-600 shadow-2xs">
+            <Trash2 size={22} />
+          </div>
+        }
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowClearConfirmModal(false)}
+              disabled={isClearingAttendance}
+              className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await handleClearAttendanceFromDB(selectedMeeting);
+                setShowClearConfirmModal(false);
+              }}
+              disabled={isClearingAttendance}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
+            >
+              {isClearingAttendance ? <Loader2 className="animate-spin" size={13} /> : <Trash2 size={13} />}
+              <span>{isClearingAttendance ? 'Usuwanie z bazy…' : 'Tak, wyczyść trwale'}</span>
+            </button>
+          </>
+        }
+      >
+        {selectedMeeting && (
+          <div className="space-y-4">
             {/* Wizytówka spotkania z metrykami */}
             <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
@@ -4080,33 +4076,9 @@ export default function MeetingsTab({
                 <strong>Uwaga:</strong> Usunięcie obecności spowoduje odliczenie punktów za to spotkanie u wszystkich zapisanych uczestników oraz zmianę statusu spotkania na <em>„Zaplanowane”</em>.
               </span>
             </div>
-
-            {/* Przyciski akcji */}
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowClearConfirmModal(false)}
-                disabled={isClearingAttendance}
-                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-50"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleClearAttendanceFromDB(selectedMeeting);
-                  setShowClearConfirmModal(false);
-                }}
-                disabled={isClearingAttendance}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                {isClearingAttendance ? <Loader2 className="animate-spin" size={13} /> : <Trash2 size={13} />}
-                <span>{isClearingAttendance ? 'Usuwanie z bazy…' : 'Tak, wyczyść trwale'}</span>
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* ── Printable Meeting Minutes Protocol (A4) ── */}
       {isPrintingProtocol && currentSelectedMeeting && createPortal(

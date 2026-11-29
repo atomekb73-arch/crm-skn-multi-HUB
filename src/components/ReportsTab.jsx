@@ -53,6 +53,7 @@ import {
   getOrgMetadata,
 } from './DocumentTemplates';
 import OfficialWskzDocumentA4, { OfficialWskzDocumentSheet } from './OfficialWskzDocumentA4';
+import Modal from './ui/Modal';
 import GoogleDriveExportButton from './GoogleDriveExportButton';
 import { exportMultipleSheetsToXlsx } from '../utils/exportToExcel';
 import { WSKZ_ORGANIZATIONS, getWskzOrgById } from '../config/wskzRegistry';
@@ -2661,32 +2662,39 @@ export default function ReportsTab({
       </OfficialWskzDocumentA4>
 
       {/* ── Add Meeting Modal Dialog ─────────────────────────────────────── */}
-      {isAddMeetingModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden font-sans">
-            
-            {/* Modal Header */}
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-                  <CalendarPlus size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold tracking-tight">Dodaj Spotkanie do Tabeli Sprawozdawczej</h3>
-                  <p className="text-[11px] text-slate-400">{currentOrg?.name || 'Studenckie Koło Naukowe Seksuologii WSKZ'} • Rok Akademicki {academicYear}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsAddMeetingModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-4 sm:p-6 space-y-4">
-
+      <Modal
+        isOpen={isAddMeetingModalOpen}
+        onClose={() => setIsAddMeetingModalOpen(false)}
+        title="Dodaj Spotkanie do Tabeli Sprawozdawczej"
+        subtitle={`${currentOrg?.name || 'Studenckie Koło Naukowe Seksuologii WSKZ'} • Rok Akademicki ${academicYear}`}
+        icon={
+          <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+            <CalendarPlus size={18} />
+          </div>
+        }
+        headerClassName="px-6 py-4 bg-slate-900 text-white border-b border-slate-800"
+        maxWidth="max-w-xl"
+        bodyClassName="p-4 sm:p-6 space-y-4 pb-8"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsAddMeetingModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleInsertMeeting}
+              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-indigo-900/20 transition-all cursor-pointer"
+            >
+              <Check size={14} />
+              <span>✓ Wstaw do sprawozdania</span>
+            </button>
+          </>
+        }
+      >
               {/* Mode Switcher Tabs */}
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
                 <button
@@ -2736,7 +2744,7 @@ export default function ReportsTab({
                         });
                       }
                     }}
-                    className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 font-sans focus:outline-none focus:border-indigo-500"
+                    className="w-full truncate pr-8 p-2.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 font-sans focus:outline-none focus:border-indigo-500"
                   >
                     <option value="">-- Wybierz spotkanie (np. M05 Journal Club Trauma) --</option>
                     {legitimateMeetings.map(m => (
@@ -2807,78 +2815,71 @@ export default function ReportsTab({
                   </div>
                 </div>
               </div>
-
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsAddMeetingModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleInsertMeeting}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-indigo-900/20 transition-all cursor-pointer"
-              >
-                <Check size={14} />
-                <span>✓ Wstaw do sprawozdania</span>
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* ── Issued Documents Registry Modal (Ewidencja Wydanych Aktów) ────── */}
-      {isRegistryOpen && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 animate-in fade-in duration-150 print:hidden">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden font-sans">
-            
-            {/* Modal Header */}
-            <div className="px-6 py-4.5 bg-slate-900 text-white flex items-center justify-between shrink-0 border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold">
-                  <ClipboardList size={20} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-white tracking-tight">
-                      Oficjalny Rejestr i Ewidencja Wydanych Dokumentów
-                    </h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 font-mono">
-                      {issuedRegistry.length} pozycji
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {currentOrg?.name || 'Koło Naukowe'} • Ewidencja zaświadczeń, dyplomów i aktów z numeracją
-                  </p>
-                </div>
+      <Modal
+        isOpen={isRegistryOpen}
+        onClose={() => setIsRegistryOpen(false)}
+        maxWidth="max-w-5xl"
+        height="h-[95dvh] sm:h-[90dvh]"
+        header={
+          <div className="px-6 py-4.5 bg-slate-900 text-white flex items-center justify-between shrink-0 border-b border-slate-800">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold">
+                <ClipboardList size={20} />
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePrintRegistryProtocol}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-900/30 transition cursor-pointer"
-                  title="Drukuj oficjalny protokół zestawienia dla Dziekanatu i PKA"
-                >
-                  <Printer size={14} />
-                  <span>Drukuj Zestawienie (PDF)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsRegistryOpen(false)}
-                  className="text-slate-400 hover:text-white p-1.5 rounded-xl transition-colors cursor-pointer"
-                >
-                  <X size={20} />
-                </button>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-white tracking-tight">
+                    Oficjalny Rejestr i Ewidencja Wydanych Dokumentów
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 font-mono">
+                    {issuedRegistry.length} pozycji
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {currentOrg?.name || 'Koło Naukowe'} • Ewidencja zaświadczeń, dyplomów i aktów z numeracją
+                </p>
               </div>
             </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePrintRegistryProtocol}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-900/30 transition cursor-pointer"
+                title="Drukuj oficjalny protokół zestawienia dla Dziekanatu i PKA"
+              >
+                <Printer size={14} />
+                <span>Drukuj Zestawienie (PDF)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsRegistryOpen(false)}
+                className="text-slate-400 hover:text-white p-1.5 rounded-xl transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          </div>
+        }
+        bodyClassName="p-0 flex flex-col flex-1 min-h-0"
+        footerClassName="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500"
+        footer={
+          <>
+            <span className="truncate">Wszystkie dokumenty rejestrowane są w pamięci koła naukowego ({currentOrg?.shortName || currentOrg?.name}).</span>
+            <button
+              type="button"
+              onClick={() => setIsRegistryOpen(false)}
+              className="px-4 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer shrink-0"
+            >
+              Zamknij
+            </button>
+          </>
+        }
+      >
 
             {/* Filter & Action Controls Bar */}
             <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
@@ -3019,56 +3020,48 @@ export default function ReportsTab({
                 </tbody>
               </table>
             </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
-              <span>Wszystkie dokumenty rejestrowane są w pamięci koła naukowego ({currentOrg?.shortName || currentOrg?.name}).</span>
-              <button
-                type="button"
-                onClick={() => setIsRegistryOpen(false)}
-                className="px-4 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer"
-              >
-                Zamknij
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* ── Manual Document Add / Edit Modal ───────────────────────────────── */}
-      {isManualModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 z-60 animate-in fade-in duration-150 print:hidden">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden font-sans">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-                  <Award size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold tracking-tight">
-                    {editingEntry ? 'Edycja Wpisu w Rejestrze' : 'Dopisz Dokument do Rejestru'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {currentOrg?.name} • Rok akademicki {manualForm.academicYear}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsManualModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveManualEntry} className="p-4 sm:p-6 space-y-3.5 text-xs">
+      <Modal
+        isOpen={isManualModalOpen}
+        onClose={() => setIsManualModalOpen(false)}
+        title={editingEntry ? 'Edycja Wpisu w Rejestrze' : 'Dopisz Dokument do Rejestru'}
+        subtitle={`${currentOrg?.name} • Rok akademicki ${manualForm.academicYear}`}
+        icon={
+          <div className="p-2 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+            <Award size={18} />
+          </div>
+        }
+        headerClassName="px-6 py-4 bg-slate-900 text-white border-b border-slate-800"
+        maxWidth="max-w-lg"
+        onSubmit={handleSaveManualEntry}
+        bodyClassName="p-4 sm:p-6 space-y-3.5 text-xs pb-8"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsManualModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition cursor-pointer flex items-center gap-1.5"
+            >
+              <Check size={14} />
+              <span>Zapisz w ewidencji</span>
+            </button>
+          </>
+        }
+      >
               <div>
                 <label className="text-xs font-bold text-slate-700 block mb-1">Typ Dokumentu:</label>
                 <select
                   value={manualForm.type}
                   onChange={(e) => setManualForm(prev => ({ ...prev, type: e.target.value }))}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full truncate pr-8 p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"
                 >
                   <option value="Zaświadczenie Członka">Zaświadczenie Członka</option>
                   <option value="Dyplom Prelegenta">Dyplom Prelegenta</option>
@@ -3137,27 +3130,7 @@ export default function ReportsTab({
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-indigo-500 resize-none font-sans"
                 />
               </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsManualModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  Anuluj
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <Check size={14} />
-                  <span>Zapisz w ewidencji</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
     </div>
   );

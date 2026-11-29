@@ -71,6 +71,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAcademicYear } from '../context/AcademicYearContext';
 import { getCurrentAcademicYear } from '../utils/academicYear';
 import WelcomeMailModal from './WelcomeMailModal';
+import Modal from './ui/Modal';
 
 export function extractGoogleDriveFileId(url) {
   if (!url) return null;
@@ -99,9 +100,12 @@ export function DocumentPreviewModal({ isOpen, onClose, documentTitle, documentC
     : (driveUrl || '');
 
   return (
-    <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-150 font-sans">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
-        {/* Modal Header */}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="max-w-4xl"
+      height="h-[95dvh] sm:h-[88dvh]"
+      header={
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center shrink-0">
@@ -142,41 +146,39 @@ export function DocumentPreviewModal({ isOpen, onClose, documentTitle, documentC
             </button>
           </div>
         </div>
-
-        {/* Modal Body / Iframe */}
-        <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-hidden flex flex-col">
-          {fileId && !isFolder ? (
-            <iframe
-              src={previewSrc}
-              title={documentTitle || 'Podgląd pliku'}
-              className="w-full flex-1 rounded-2xl bg-white border border-slate-200 shadow-inner"
-              allow="autoplay"
-            />
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 md:p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 shadow-inner">
-              <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto shadow-xs">
-                <HardDrive size={28} />
-              </div>
-              <div className="max-w-md space-y-1">
-                <h4 className="text-sm font-bold text-slate-900">Katalog lub link zewnętrzny Google Drive</h4>
-                <p className="text-xs text-slate-500 font-mono break-all">{driveUrl || 'Brak podanego adresu URL'}</p>
-              </div>
-              {driveUrl && (
-                <a
-                  href={driveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-sm transition"
-                >
-                  <ExternalLink size={14} />
-                  <span>Przejdź do folderu / pliku na Dysku Google</span>
-                </a>
-              )}
-            </div>
+      }
+      bodyClassName="p-2 sm:p-4 bg-slate-100 flex flex-col flex-1 min-h-0"
+    >
+      {fileId && !isFolder ? (
+        <iframe
+          src={previewSrc}
+          title={documentTitle || 'Podgląd pliku'}
+          className="w-full flex-1 min-h-[350px] sm:min-h-[500px] rounded-2xl bg-white border border-slate-200 shadow-inner"
+          allow="autoplay"
+        />
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 md:p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 shadow-inner">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto shadow-xs">
+            <HardDrive size={28} />
+          </div>
+          <div className="max-w-md space-y-1">
+            <h4 className="text-sm font-bold text-slate-900">Katalog lub link zewnętrzny Google Drive</h4>
+            <p className="text-xs text-slate-500 font-mono break-all">{driveUrl || 'Brak podanego adresu URL'}</p>
+          </div>
+          {driveUrl && (
+            <a
+              href={driveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-sm transition"
+            >
+              <ExternalLink size={14} />
+              <span>Przejdź do folderu / pliku na Dysku Google</span>
+            </a>
           )}
         </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }
 

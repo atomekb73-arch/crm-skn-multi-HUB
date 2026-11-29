@@ -36,6 +36,7 @@ import { useAcademicYear } from '../context/AcademicYearContext';
 import { saveResearchToGAS, fetchResearchFromDB } from '../services/googleSheets';
 import { deduplicateDorobek, generateDorobekUuid, getDorobekBusinessKey } from '../utils/dorobek';
 import { initialMembers as seedMembers } from '../data/seedMembers';
+import Modal from './ui/Modal';
 
 const isProjectLike = (type) =>
   type === 'Project' || type === 'EducationalProject' || type === 'InterClubInitiative';
@@ -1498,35 +1499,47 @@ export default function ResearchTab({ members = [] }) {
       </div>
 
       {/* ── MODAL: ADD / EDIT RESEARCH ITEM ──────────────────────────────────── */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150 print:hidden">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden font-sans">
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  <Microscope size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold tracking-tight">
-                    {editingItem ? 'Edycja Dorobku Naukowego' : 'Nowe Osiągnięcie / Projekt'}
-                  </h3>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <p className="text-[11px] text-slate-400">{currentOrg.name}</p>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold">
-                      {currentOrg.tag || currentOrgCleanId}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveItem} className="p-4 sm:p-6 space-y-4">
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingItem ? 'Edycja Dorobku Naukowego' : 'Nowe Osiągnięcie / Projekt'}
+        subtitle={currentOrg.name}
+        badge={
+          <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold">
+            {currentOrg.tag || currentOrgCleanId}
+          </span>
+        }
+        icon={
+          <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <Microscope size={18} />
+          </div>
+        }
+        headerClassName="px-6 py-4 bg-slate-900 text-white border-b border-slate-800"
+        maxWidth="max-w-xl"
+        onSubmit={handleSaveItem}
+        bodyClassName="p-4 sm:p-6 space-y-4 pb-8"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingModal}
+              className={`px-5 py-2 rounded-xl text-white text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
+                isSavingModal ? 'bg-emerald-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {isSavingModal && <RefreshCw size={14} className="animate-spin text-white" />}
+              <span>{isSavingModal ? 'Zapisywanie...' : 'Zapisz Osiągnięcie'}</span>
+            </button>
+          </>
+        }
+      >
               <datalist id="members-autocomplete-list">
                 {availableMembers.map((m, idx) => {
                   const fullName = m.fullName || (m.firstName && m.lastName ? `${m.firstName} ${m.lastName}` : (m.imie && m.nazwisko ? `${m.imie} ${m.nazwisko}` : m.name)) || '';
@@ -1547,7 +1560,7 @@ export default function ResearchTab({ members = [] }) {
                   name="researchType"
                   value={formState.type}
                   onChange={(e) => setFormState({ ...formState, type: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-sans focus:outline-none focus:border-emerald-500"
+                  className="w-full truncate pr-8 p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-sans focus:outline-none focus:border-emerald-500"
                 >
                   <option value="Publication">Publikacja Naukowo-Dydaktyczna</option>
                   <option value="Conference">Wystąpienie Konferencyjne</option>
@@ -1929,7 +1942,7 @@ export default function ResearchTab({ members = [] }) {
                       name="researchStatus"
                       value={formState.status}
                       onChange={(e) => setFormState({ ...formState, status: e.target.value })}
-                      className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-500"
+                      className="w-full truncate pr-8 p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-emerald-500"
                     >
                       <option value="W toku">◯ W toku</option>
                       <option value="Zakończone">◯ Zakończone</option>
@@ -1965,95 +1978,77 @@ export default function ResearchTab({ members = [] }) {
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-sans resize-none focus:outline-none focus:border-emerald-500"
                 />
               </div>
+      </Modal>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-                >
-                  Anuluj
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingModal}
-                  className={`px-5 py-2 rounded-xl text-white text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 ${
-                    isSavingModal ? 'bg-emerald-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700'
-                  }`}
-                >
-                  {isSavingModal && <RefreshCw size={14} className="animate-spin text-white" />}
-                  <span>{isSavingModal ? 'Zapisywanie...' : 'Zapisz Osiągnięcie'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       {/* ── MODAL: CONFIRM SINGLE SOFT DELETE ───────────────────────────── */}
-      {itemToDelete && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150 print:hidden font-sans">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-              <Trash2 size={24} />
-            </div>
-            <div className="text-center space-y-1">
-              <h3 className="text-base font-bold text-slate-900">Przenieść do Kosza?</h3>
-              <p className="text-xs text-slate-500">
-                Pozycja <strong className="text-slate-800">"{itemToDelete.title}"</strong> zostanie przeniesiona do Kosza. W każdej chwili możesz ją stamtąd przywrócić.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setItemToDelete(null)}
-                className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSoftDelete(itemToDelete)}
-                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-              >
-                Przenieś do Kosza
-              </button>
-            </div>
+      <Modal
+        isOpen={!!itemToDelete}
+        onClose={() => setItemToDelete(null)}
+        title="Przenieść do Kosza?"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+            <Trash2 size={20} />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setItemToDelete(null)}
+              className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSoftDelete(itemToDelete)}
+              className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+            >
+              Przenieś do Kosza
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Pozycja <strong className="text-slate-800">"{itemToDelete?.title}"</strong> zostanie przeniesiona do Kosza. W każdej chwili możesz ją stamtąd przywrócić.
+        </p>
+      </Modal>
 
       {/* ── MODAL: CONFIRM CLEAR ALL TO TRASH ─────────────────────────────── */}
-      {isClearModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150 print:hidden font-sans">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden p-6 space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-              <AlertTriangle size={24} />
-            </div>
-            <div className="text-center space-y-1">
-              <h3 className="text-base font-bold text-slate-900">Ostrzeżenie przed wyczyszczeniem</h3>
-              <p className="text-xs text-slate-500">
-                Czy na pewno chcesz przenieść wszystkie aktywne pozycje dorobku ({items.length}) do Kosza? Dane nie przepadną i będą dostępne w zakładce Kosz.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsClearModalOpen(false)}
-                className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-              >
-                Anuluj
-              </button>
-              <button
-                type="button"
-                onClick={handleClearAllToTrash}
-                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-              >
-                Przenieś do Kosza
-              </button>
-            </div>
+      <Modal
+        isOpen={isClearModalOpen}
+        onClose={() => setIsClearModalOpen(false)}
+        title="Ostrzeżenie przed wyczyszczeniem"
+        icon={
+          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+            <AlertTriangle size={20} />
           </div>
-        </div>
-      )}
+        }
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsClearModalOpen(false)}
+              className="flex-1 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+            >
+              Anuluj
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAllToTrash}
+              className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+            >
+              Przenieś do Kosza
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Czy na pewno chcesz przenieść wszystkie aktywne pozycje dorobku ({items.length}) do Kosza? Dane nie przepadną i będą dostępne w zakładce Kosz.
+        </p>
+      </Modal>
     </div>
   );
 }
