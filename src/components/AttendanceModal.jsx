@@ -1544,11 +1544,12 @@ export default function AttendanceModal({
 
       // Zapis bezpośrednio do tabeli attendance w Supabase — błędy NIE mogą być połykane po cichu
       await saveMeetingAttendanceToSupabase({
-        kodSpotkania: meeting.code || "M00",
+        kodSpotkania: meeting.code || meeting.id || "M00",
         dataSpotkania: meeting.date || new Date().toISOString().slice(0, 10),
         obecnosci: allVerifiedList,
         aliasy: aliasesMap,
-        orgId: activeOrgId
+        orgId: activeOrgId,
+        sourceMeetingId: meeting.id || null
       });
 
       // Wzbogać obiekty uczestników o obliczone punkty za to spotkanie (w tym dodatkowe aktywności)
@@ -1611,7 +1612,7 @@ export default function AttendanceModal({
       if (onSaveAttendance) {
         await onSaveAttendance(meeting.id || meeting.date, confirmedIndexes, enrichedParticipants, payload);
       }
-      showToast(`Zapisano ${allVerifiedList.length} obecności w Supabase (${meeting.code || 'Spotkanie'}).`, 'success');
+      showToast(`Zapisano ${allVerifiedList.length} obecności w Supabase (${formatMeetingCode(meeting)}).`, 'success');
       onClose();
     } catch (err) {
       const codePart = err?.code || err?.status ? `[${err.code || err.status}] ` : '';

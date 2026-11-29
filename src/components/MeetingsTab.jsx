@@ -318,6 +318,7 @@ export default function MeetingsTab({
   customEndDate,
   onCustomDateChange,
   onMeetingsMetaChange,
+  lastSync,
 }) {
   const { currentOrg, getStorageKey } = useOrg();
   const { user, isViewer } = useAuth();
@@ -366,7 +367,7 @@ export default function MeetingsTab({
       }
     });
     return () => { isCancelled = true; };
-  }, [currentOrg?.id]);
+  }, [currentOrg?.id, lastSync]);
 
   const availableCoOrganizers = useMemo(() => {
     const curId = currentOrg?.id || 'skn_seksuologii';
@@ -531,21 +532,30 @@ export default function MeetingsTab({
   });
 
   useEffect(() => {
+    let isCancelled = false;
     const orgId = currentOrg?.id || 'default';
     setTrashList(getMeetingsTrash(orgId));
-    setCustomMeetings(getCustomMeetings(orgId));
     setMeetingOverrides(getMeetingOverrides(orgId));
 
     fetchCustomMeetingsFromSupabase(orgId)
       .then((cms) => {
-        if (Array.isArray(cms)) {
-          setCustomMeetings(cms);
+        if (!isCancelled && Array.isArray(cms)) {
+          setCustomMeetings(prev => {
+            const newlyCreatedIds = new Set(
+              (Array.isArray(prev) ? prev : [])
+                .filter(item => item?.isNewlyCreated && (!item.organization_id || item.organization_id === orgId))
+                .map(item => item.id)
+            );
+            return cms.map(cm => newlyCreatedIds.has(cm.id) ? { ...cm, isNewlyCreated: true } : cm);
+          });
         }
       })
       .catch((err) => {
         console.warn('[MeetingsTab] fetchCustomMeetingsFromSupabase warning:', err);
       });
-  }, [currentOrg?.id]);
+
+    return () => { isCancelled = true; };
+  }, [currentOrg?.id, lastSync]);
 
   // Compute all effective meetings combining props + custom meetings + overrides with strict subcalendar isolation
   const allEffectiveMeetings = useMemo(() => {
@@ -572,7 +582,25 @@ export default function MeetingsTab({
       if (cOrg && cOrg !== orgId && cOrg !== currentOrg?.id) return;
       const idx = combined.findIndex(m => m.id === cm.id || (m.code && cm.code && m.code === cm.code));
       if (idx >= 0) {
-        combined[idx] = { ...combined[idx], ...cm };
+        const base = combined[idx];
+        const {
+          attendees: _cmAttendees,
+          participantRecords: _cmParticipants,
+          attendanceCount: _cmAttCount,
+          attendeesCount: _cmAttendeesCount,
+          listaObecnosci: _cmLista,
+          status: _cmStatus,
+          ...cmMetaOnly
+        } = cm;
+        combined[idx] = {
+          ...base,
+          ...cmMetaOnly,
+          totalParticipants: Math.max(
+            Number(base.totalParticipants || 0),
+            Number(cm.totalParticipants || 0),
+            Number(base.attendanceCount || 0)
+          ),
+        };
       } else {
         combined.push(cm);
       }
@@ -703,7 +731,12 @@ export default function MeetingsTab({
     return selectedMeeting;
   }, [selectedMeeting, meetingOverrides]);
 
+  const lastAppliedSyncRef = useRef(lastSync);
+
   useEffect(() => {
+    const syncChanged = lastAppliedSyncRef.current !== lastSync;
+    lastAppliedSyncRef.current = lastSync;
+
     if (activeMeetings.length > 0) {
       const matchedActive = selectedMeeting && activeMeetings.find(
         m => (m.id && m.id === selectedMeeting.id) || (m.code && m.code === selectedMeeting.code)
@@ -711,9 +744,15 @@ export default function MeetingsTab({
       if (!matchedActive) {
         handleSelectMeeting(activeMeetings[0]);
       } else {
-        const prevCount = selectedMeeting.attendanceCount ?? (selectedMeeting.participantRecords?.length || selectedMeeting.attendees?.length || 0);
-        const nextCount = matchedActive.attendanceCount ?? (matchedActive.participantRecords?.length || matchedActive.attendees?.length || 0);
-        if (nextCount !== prevCount || selectedMeeting !== matchedActive) {
+        const getSig = (mtg) => {
+          const cnt = mtg?.attendanceCount ?? (mtg?.participantRecords?.length || mtg?.attendees?.length || 0);
+          const attList = Array.isArray(mtg?.attendees) ? mtg.attendees.join('|') : '';
+          const recLen = Array.isArray(mtg?.participantRecords) ? mtg.participantRecords.length : 0;
+          return `${cnt}::${recLen}::${attList}`;
+        };
+        const prevSig = getSig(selectedMeeting);
+        const nextSig = getSig(matchedActive);
+        if (syncChanged || prevSig !== nextSig || selectedMeeting !== matchedActive) {
           setSelectedMeeting(matchedActive);
           loadMeetingAttendance(matchedActive);
         }
@@ -722,7 +761,7 @@ export default function MeetingsTab({
       setSelectedMeeting(null);
       setActiveMeetingId(null);
     }
-  }, [activeMeetings, selectedMeeting]);
+  }, [activeMeetings, selectedMeeting, lastSync]);
 
   const handleOpenAddModal = () => {
     setMeetingToEdit(null);
@@ -1363,6 +1402,7 @@ export default function MeetingsTab({
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
             if (parsed.organization_id && parsed.organization_id !== activeOrgId) continue;
+            if (parsed.meetingId && m.id && String(parsed.meetingId) !== String(m.id)) continue;
             const pDate = parsed.date || parsed.meetingDate;
             if (pDate && m.date && pDate !== m.date) continue;
             const pCode = parsed.code || parsed.meetingCode;
@@ -1385,7 +1425,7 @@ export default function MeetingsTab({
   const selectedMeetingSavedAttendance = useMemo(() => {
     if (!selectedMeeting) return null;
     return getSavedMeetingAttendance(selectedMeeting);
-  }, [selectedMeeting, localStorageVersion, currentOrg?.id]);
+  }, [selectedMeeting, localStorageVersion, currentOrg?.id, lastSync]);
 
   // Memoized map of attendance counts for all sidebar items (avoids 300+ JSON.parse per render)
   const meetingsAttendanceCounts = useMemo(() => {
@@ -1410,10 +1450,13 @@ export default function MeetingsTab({
         }
       }
       const key = m.id || m.code || m.date;
-      countMap.set(key, Math.max(0, parseInt(count, 10) || 0));
+      const finalCount = Math.max(0, parseInt(count, 10) || 0);
+      countMap.set(key, finalCount);
+      if (m.id) countMap.set(String(m.id).trim(), finalCount);
+      if (m.code) countMap.set(String(m.code).trim(), finalCount);
     });
     return countMap;
-  }, [activeMeetings, localStorageVersion, currentOrg?.id]);
+  }, [activeMeetings, localStorageVersion, currentOrg?.id, lastSync]);
 
   const processAttendanceFromLines = useCallback((lines, threshold = minDurationThreshold, targetMeeting = selectedMeetingRef.current) => {
     if (!targetMeeting) return [];
@@ -1545,22 +1588,24 @@ export default function MeetingsTab({
       setRawList(preview);
       try {
         localStorage.setItem(listKey, preview);
+        if (m.code) localStorage.setItem(getStorageKey(`meeting_${m.code}_list`), preview);
       } catch {}
-    } else if (savedListText && savedListText.trim()) {
-      setRawList(savedListText);
-      if (participants && participants.length > 0) {
-        setParsedParticipants(participants);
-      } else {
-        const lines = savedListText.split('\n').map(l => l.trim()).filter(Boolean);
-        processAttendanceFromLines(lines, minDurationThreshold, m);
-      }
     } else if (participants && participants.length > 0) {
+      // Rekordy zhydratowane w localStorage (`crm_attendance_*`) wygrywają ze starym surowym tekstem `savedListText`
       setParsedParticipants(participants);
       const preview = participants.map(p => {
         const displayName = p.fullName || p.rawName || p.name || p.member?.fullName || p.nrIndeksu || p.index || 'Uczestnik';
         return `${displayName}\t${p.joinTime || '18:00'}\t${p.durationStr || `${p.durationMinutes || 60} min`}`;
       }).join('\n');
       setRawList(preview);
+      try {
+        localStorage.setItem(listKey, preview);
+        if (m.code) localStorage.setItem(getStorageKey(`meeting_${m.code}_list`), preview);
+      } catch {}
+    } else if (savedListText && savedListText.trim()) {
+      setRawList(savedListText);
+      const lines = savedListText.split('\n').map(l => l.trim()).filter(Boolean);
+      processAttendanceFromLines(lines, minDurationThreshold, m);
     } else {
       setParsedParticipants([]);
       setRawList('');
@@ -1689,7 +1734,8 @@ export default function MeetingsTab({
         kodSpotkania: meetCode,
         dataSpotkania: meetDate,
         obecnosci: verifiedList,
-        orgId: activeOrgId
+        orgId: activeOrgId,
+        sourceMeetingId: targetMeeting?.id || null
       });
 
       const confirmedIndexes = verifiedList.map(item => item.isSupervisor ? (item.name.startsWith('[OPIEKUN]') ? item.name : `[OPIEKUN]: ${item.name}`) : (item.nrIndeksu || item.name)).filter(Boolean);
@@ -1727,6 +1773,55 @@ export default function MeetingsTab({
             localStorage.setItem(k, JSON.stringify(attendancePayload));
           } catch {}
         });
+
+        const preview = verifiedList.map(p => {
+          const displayName = p.fullName || p.rawName || p.name || p.nrIndeksu || 'Uczestnik';
+          return `${displayName}\t${p.joinTime || '18:00'}\t${p.durationStr || `${p.durationMinutes || 60} min`}`;
+        }).join('\n');
+        const mListId = targetMeeting.id || targetMeeting.code || targetMeeting.date;
+        try {
+          if (mListId) localStorage.setItem(getStorageKey(`meeting_${mListId}_list`), preview);
+          if (targetMeeting.code) localStorage.setItem(getStorageKey(`meeting_${targetMeeting.code}_list`), preview);
+        } catch {}
+        setRawList(preview);
+      }
+
+      // Synchronizacja total_participants w meeting_metadata również przy zapisie z mobilnego modala / prawego paska
+      const meetKey = getNormalizedMeetingKey(targetMeeting);
+      if (meetKey) {
+        const currentMeta = (meetingMetadataMap && meetingMetadataMap[meetKey]) || {};
+        const confirmedCount = confirmedIndexes.length;
+        const totalHeadcount = currentMeta.total_participants && Number(currentMeta.total_participants) > confirmedCount
+          ? Number(currentMeta.total_participants)
+          : confirmedCount;
+        const currentMeetingType =
+          (targetMeeting?.id && customTypes?.[targetMeeting.id]) ||
+          (targetMeeting?.code && customTypes?.[targetMeeting.code]) ||
+          currentMeta.meeting_type ||
+          targetMeeting?.meetingType ||
+          targetMeeting?.type ||
+          getMeetingType(targetMeeting, customTypes) ||
+          'mandatory';
+
+        saveMeetingMetadataToSupabase({
+          organization_id: activeOrgId,
+          meeting_key: meetKey,
+          title: targetMeeting?.title || currentMeta.title || '',
+          meeting_date: targetMeeting?.date || currentMeta.meeting_date || null,
+          meeting_type: currentMeetingType,
+          total_participants: totalHeadcount,
+          co_organizers: currentMeta.co_organizers || targetMeeting?.coOrganizers || [],
+          custom_payload: currentMeta.custom_payload || {}
+        }).then(savedMeta => {
+          if (savedMeta) {
+            setMeetingMetadataMap(prev => ({
+              ...prev,
+              [meetKey]: savedMeta,
+              ...(targetMeeting?.code ? { [targetMeeting.code]: savedMeta } : {}),
+              ...(targetMeeting?.id ? { [targetMeeting.id]: savedMeta } : {}),
+            }));
+          }
+        }).catch(err => console.warn('Błąd zapisu meeting_metadata:', err));
       }
 
       onMarkAttendance(targetMeeting.id, confirmedIndexes, attendancePayload);
@@ -2009,7 +2104,7 @@ export default function MeetingsTab({
     setFetchingSheet(true);
     setSheetFeedback(null);
     try {
-      const res = await fetchMeetingAttendanceFromSupabase(selectedMeeting.code || selectedMeeting.id, null, members, currentOrg?.id, selectedMeeting.date);
+      const res = await fetchMeetingAttendanceFromSupabase(selectedMeeting.code || selectedMeeting.id, null, members, currentOrg?.id, selectedMeeting.date, selectedMeeting.id);
 
       // Zabezpieczenie przed race condition: weryfikacja czy spotkanie jest nadal aktywne
       const currentActiveId = selectedMeetingRef.current?.id || selectedMeetingRef.current?.code || selectedMeetingRef.current?.date;
@@ -2052,7 +2147,7 @@ export default function MeetingsTab({
 
     try {
       // 1. Usunięcie obecności bezpośrednio z tabeli attendance w Supabase
-      await deleteMeetingAttendanceFromSupabase(m.code || meetCode || m.id, m.date || m.start_dt, currentOrg?.id);
+      await deleteMeetingAttendanceFromSupabase(m.code || meetCode || m.id, m.date || m.start_dt, currentOrg?.id, m.id);
 
       // 2. Aktualizacja wybranego spotkania w stanie lokalnym
       if (selectedMeeting && (selectedMeeting.id === m.id || selectedMeeting.code === m.code)) {
@@ -4008,6 +4103,20 @@ export default function MeetingsTab({
               localStorage.setItem(k, JSON.stringify(finalPayload));
             } catch {}
           });
+
+          if (typeof window !== 'undefined' && window.localStorage && Array.isArray(updatedParticipants)) {
+            const approvedForPreview = updatedParticipants.filter(p => p.manualApproved !== false);
+            const preview = approvedForPreview.map(p => {
+              const displayName = p.fullName || p.rawName || p.name || p.member?.fullName || p.nrIndeksu || p.index || 'Uczestnik';
+              return `${displayName}\t${p.joinTime || '18:00'}\t${p.durationStr || `${p.durationMinutes || 60} min`}`;
+            }).join('\n');
+            const mListId = targetMeeting?.id || targetMeeting?.code || meetingId;
+            try {
+              if (mListId) localStorage.setItem(getStorageKey(`meeting_${mListId}_list`), preview);
+              if (targetMeeting?.code) localStorage.setItem(getStorageKey(`meeting_${targetMeeting.code}_list`), preview);
+            } catch {}
+            setRawList(preview);
+          }
 
           // Automatyczna synchronizacja metadanych frekwencji do Supabase (meeting_metadata)
           const meetKey = getNormalizedMeetingKey(targetMeeting || { id: meetingId });

@@ -149,9 +149,11 @@ export function isEwidencjaMatchForMeeting(e, m) {
 
   const eCode = String(e.kodSpotkania || e.meetingCode || '').replace(/[\[\]]/g, '').trim().toUpperCase();
   const mCode = String(m.code || m.id || '').replace(/[\[\]]/g, '').trim().toUpperCase();
+  const mIdUpper = m.id ? String(m.id).replace(/[\[\]]/g, '').trim().toUpperCase() : '';
 
-  // 3. Bezpośrednie dopasowanie po identycznym pełnym kodzie
+  // 3. Bezpośrednie dopasowanie po identycznym pełnym kodzie lub identyfikatorze spotkania (np. custom_...)
   if (eCode && mCode && eCode === mCode) return true;
+  if (eCode && mIdUpper && eCode === mIdUpper) return true;
 
   // 4. Dopasowanie po kodzie numerycznym Mxx z weryfikacją lat akademickich
   const eCleanCode = eCode.replace(/^(25\/26|26\/27)\s*/, '').trim();

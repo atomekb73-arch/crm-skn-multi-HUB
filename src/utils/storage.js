@@ -112,7 +112,9 @@ export function getMeetingAttendanceStorageKeys(orgId = 'skn_seksuologii', meeti
   };
 
   addOrgScoped(mId);
-  addOrgScoped(mDate);
+  if (!mId && !mCode) {
+    addOrgScoped(mDate);
+  }
   addOrgScoped(mCode);
   if (noBracketsCode && noBracketsCode !== mCode) {
     addOrgScoped(noBracketsCode);

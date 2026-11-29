@@ -1,7 +1,7 @@
 import { getSupabaseForOrg, fetchAllTenantRows } from '../supabaseClient';
 import { getCustomMeetings, setOrgStorage } from '../utils/storage';
 
-let _meetingsTableMissing = false;
+let _meetingMetadataTableMissing = false;
 
 function isTableNotFoundError(err) {
   if (!err) return false;
@@ -12,18 +12,28 @@ function isTableNotFoundError(err) {
     code === '42P01' ||
     err.status === 404 ||
     msg.includes('could not find the table') ||
-    (msg.includes('meetings') && msg.includes('schema cache')) ||
+    (msg.includes('meeting_metadata') && msg.includes('schema cache')) ||
     msg.includes('does not exist')
   );
 }
 
 /**
- * Normalizuje rekord z Supabase (tabela meetings lub meeting_metadata)
+ * Normalizuje rekord z Supabase (tabela meeting_metadata)
  * do pełnego obiektu spotkania używanego w aplikacji.
+ * UWAGA: Nie zwraca pustych/zamrożonych tablic obecności (`attendees`, `participantRecords`),
+ * ponieważ jedynym źródłem prawdy dla obecności jest tabela `public.attendance`.
  */
 function normalizeMeetingFromRow(row, orgId) {
   if (!row) return null;
-  const custom = (row.custom_payload && typeof row.custom_payload === 'object') ? row.custom_payload : {};
+  const rawCustom = (row.custom_payload && typeof row.custom_payload === 'object') ? row.custom_payload : {};
+  const {
+    attendees: _ignoredAttendees,
+    participantRecords: _ignoredParticipantRecords,
+    attendanceCount: _ignoredAttendanceCount,
+    attendeesCount: _ignoredAttendeesCount,
+    listaObecnosci: _ignoredListaObecnosci,
+    ...custom
+  } = rawCustom;
   const meetingId = row.meeting_key || row.id;
 
   return {
@@ -50,8 +60,6 @@ function normalizeMeetingFromRow(row, orgId) {
     isUpcoming: new Date(row.end_date || row.meeting_date || custom.endDate || custom.date || Date.now()) >= new Date(),
     totalParticipants: Number(row.total_participants ?? custom.totalParticipants ?? 0),
     coOrganizers: Array.isArray(row.co_organizers) ? row.co_organizers : (Array.isArray(custom.coOrganizers) ? custom.coOrganizers : []),
-    attendees: Array.isArray(custom.attendees) ? custom.attendees : [],
-    participantRecords: Array.isArray(custom.participantRecords) ? custom.participantRecords : [],
     organization_id: row.organization_id || orgId,
     createdAt: row.created_at || custom.createdAt,
     updatedAt: row.updated_at || custom.updatedAt,
@@ -59,72 +67,78 @@ function normalizeMeetingFromRow(row, orgId) {
 }
 
 /**
- * Pobiera spotkania dodane ręcznie bezpośrednio z bazy Supabase (Single Source of Truth).
- * W razie braku sieci aktualizuje i zwraca kopię z pamięci podręcznej.
+ * Pobiera spotkania dodane ręcznie bezpośrednio z bazy Supabase (`meeting_metadata` jako SSOT).
+ * Bez odpytywania nieistniejącej tabeli `meetings` (eliminacja błędów HTTP 404 w konsoli).
  */
 export async function fetchCustomMeetingsFromSupabase(orgId = 'skn_seksuologii') {
   const cleanOrg = String(orgId || 'skn_seksuologii').trim().toLowerCase();
   const tenantClient = getSupabaseForOrg(cleanOrg);
 
-  // 1. Próba pobrania z dedykowanej tabeli `meetings`
-  if (!_meetingsTableMissing) {
+  // 1. Pobranie z istniejącej tabeli `meeting_metadata`
+  if (!_meetingMetadataTableMissing) {
     try {
-      const { data, error } = await tenantClient
-        .from('meetings')
+      const { data: metaRows, error: metaErr } = await tenantClient
+        .from('meeting_metadata')
         .select('*')
         .eq('organization_id', cleanOrg)
         .order('meeting_date', { ascending: false });
 
-      if (!error && Array.isArray(data)) {
-        const normalized = data.map(r => normalizeMeetingFromRow(r, cleanOrg)).filter(Boolean);
-        setOrgStorage(cleanOrg, 'custom_meetings', normalized);
-        return normalized;
+      if (!metaErr && Array.isArray(metaRows)) {
+        const customOnly = metaRows
+          .filter(r => {
+            const payload = r.custom_payload;
+            return (
+              (payload && typeof payload === 'object' && payload.isCustom) ||
+              String(r.meeting_key || '').startsWith('custom_') ||
+              String(r.id || '').includes('_custom_')
+            );
+          })
+          .map(r => normalizeMeetingFromRow(r, cleanOrg))
+          .filter(Boolean);
+
+        setOrgStorage(cleanOrg, 'custom_meetings', customOnly);
+        return customOnly;
       }
 
-      if (isTableNotFoundError(error)) {
-        _meetingsTableMissing = true;
-      } else if (error) {
-        console.warn('[fetchCustomMeetingsFromSupabase] Błąd z tabeli meetings:', error);
+      if (isTableNotFoundError(metaErr)) {
+        _meetingMetadataTableMissing = true;
+      } else if (metaErr) {
+        console.warn('[fetchCustomMeetingsFromSupabase] Błąd pobierania meeting_metadata:', metaErr);
       }
     } catch (err) {
       if (isTableNotFoundError(err)) {
-        _meetingsTableMissing = true;
+        _meetingMetadataTableMissing = true;
       } else {
-        console.warn('[fetchCustomMeetingsFromSupabase] Wyjątek pobierania meetings:', err);
+        console.warn('[fetchCustomMeetingsFromSupabase] Wyjątek meeting_metadata:', err);
       }
     }
   }
 
-  // 2. Pobranie z tabeli `meeting_metadata` (zawierającej custom_payload)
+  // 2. Fallback chmurowy: rekordy [MEETING_META] w tabeli `attendance`
   try {
-    const { data: metaRows, error: metaErr } = await tenantClient
-      .from('meeting_metadata')
-      .select('*')
+    const { data: metaAttRows, error: attErr } = await tenantClient
+      .from('attendance')
+      .select('meeting_code, meeting_date, activity_description')
       .eq('organization_id', cleanOrg)
-      .order('meeting_date', { ascending: false });
+      .like('meeting_code', `[MEETING_META]:${cleanOrg}:%`);
 
-    if (!metaErr && Array.isArray(metaRows)) {
-      const customOnly = metaRows
-        .filter(r => {
-          const payload = r.custom_payload;
-          return (
-            (payload && typeof payload === 'object' && payload.isCustom) ||
-            String(r.meeting_key || '').startsWith('custom_') ||
-            String(r.id || '').includes('_custom_')
-          );
+    if (!attErr && Array.isArray(metaAttRows)) {
+      const customOnly = metaAttRows
+        .map(r => {
+          try { return JSON.parse(r.activity_description || '{}'); } catch { return null; }
         })
+        .filter(r => r && (
+          (r.custom_payload && r.custom_payload.isCustom) ||
+          String(r.meeting_key || '').startsWith('custom_')
+        ))
         .map(r => normalizeMeetingFromRow(r, cleanOrg))
         .filter(Boolean);
 
       setOrgStorage(cleanOrg, 'custom_meetings', customOnly);
       return customOnly;
     }
-
-    if (metaErr) {
-      console.warn('[fetchCustomMeetingsFromSupabase] Błąd pobierania meeting_metadata:', metaErr);
-    }
   } catch (err) {
-    console.warn('[fetchCustomMeetingsFromSupabase] Wyjątek meeting_metadata:', err);
+    console.warn('[fetchCustomMeetingsFromSupabase] Błąd fallbacku [MEETING_META] w attendance:', err);
   }
 
   // Fallback offline do localStorage
@@ -132,7 +146,7 @@ export async function fetchCustomMeetingsFromSupabase(orgId = 'skn_seksuologii')
 }
 
 /**
- * Zapisuje lub aktualizuje spotkanie ręczne bezpośrednio w Supabase jako SSOT.
+ * Zapisuje lub aktualizuje spotkanie ręczne bezpośrednio w Supabase (`meeting_metadata` jako SSOT).
  * ZERO CICHYCH BŁĘDÓW: w razie błędu RLS, braku sesji lub błędu sieci wyrzuca wyjątek,
  * uniemożliwiając ciche zapisanie w wyłącznie lokalnym stanie.
  */
@@ -151,7 +165,7 @@ export async function saveCustomMeetingToSupabase(meeting, orgId = 'skn_seksuolo
 
   // Sprawdzenie sesji uwierzytelniania w Supabase
   try {
-    const { data: sessionData, error: sessionErr } = await tenantClient.auth.getSession();
+    const { error: sessionErr } = await tenantClient.auth.getSession();
     if (sessionErr) {
       console.warn('[saveCustomMeetingToSupabase] Uwaga: błąd sesji Supabase:', sessionErr);
     }
@@ -159,8 +173,19 @@ export async function saveCustomMeetingToSupabase(meeting, orgId = 'skn_seksuolo
     console.warn('[saveCustomMeetingToSupabase] getSession exception:', e);
   }
 
+  // Usuń pola obecności z custom_payload, aby nigdy nie zamrażać starej listy obecnych w metadanych
+  const {
+    attendees: _stripAttendees,
+    participantRecords: _stripParticipantRecords,
+    attendanceCount: _stripAttendanceCount,
+    attendeesCount: _stripAttendeesCount,
+    listaObecnosci: _stripListaObecnosci,
+    isNewlyCreated: _stripNewlyCreated,
+    ...cleanMeetingBase
+  } = meeting;
+
   const customMeetingObject = {
-    ...meeting,
+    ...cleanMeetingBase,
     id: meetingId,
     code: cleanCode,
     title: meeting.title.trim(),
@@ -186,62 +211,7 @@ export async function saveCustomMeetingToSupabase(meeting, orgId = 'skn_seksuolo
     updatedAt: new Date().toISOString(),
   };
 
-  // 1. Zapis do dedykowanej tabeli `meetings` w Supabase (jeśli tabela istnieje w schemacie)
-  if (!_meetingsTableMissing) {
-    const meetingsPayload = {
-      id: meetingId,
-      organization_id: cleanOrg,
-      code: cleanCode,
-      title: customMeetingObject.title,
-      meeting_date: startDateVal,
-      start_date: startDateVal,
-      end_date: customMeetingObject.endDate || null,
-      time: customMeetingObject.time,
-      formatted_date: customMeetingObject.formattedDate,
-      speaker: customMeetingObject.speaker,
-      event_mode: customMeetingObject.eventMode,
-      forma: customMeetingObject.forma,
-      days_count: customMeetingObject.daysCount,
-      meeting_type: customMeetingObject.type,
-      academic_year: customMeetingObject.academicYear,
-      academic_year_short: customMeetingObject.academicYearShort,
-      is_custom: true,
-      total_participants: totalParticipantsNum,
-      co_organizers: coOrganizersList,
-      custom_payload: customMeetingObject,
-      updated_at: new Date().toISOString(),
-    };
-
-    try {
-      const { data, error } = await tenantClient
-        .from('meetings')
-        .upsert(meetingsPayload, { onConflict: 'organization_id,code' })
-        .select()
-        .single();
-
-      if (!error && data) {
-        const normalized = normalizeMeetingFromRow(data, cleanOrg);
-        updateLocalCustomMeetingsCache(cleanOrg, normalized);
-        return normalized;
-      }
-
-      if (isTableNotFoundError(error)) {
-        _meetingsTableMissing = true;
-      } else if (error) {
-        // Krytyczny błąd bazy Supabase (np. RLS 42501, naruszenie klucza itp.)
-        console.error('[saveCustomMeetingToSupabase] Błąd zapisu do tabeli meetings:', error);
-        throw error;
-      }
-    } catch (err) {
-      if (isTableNotFoundError(err)) {
-        _meetingsTableMissing = true;
-      } else {
-        throw err;
-      }
-    }
-  }
-
-  // 2. Bezpieczny, aktywny SSOT w tabeli `meeting_metadata` (istniejącej i zweryfikowanej)
+  // Zapis do zweryfikowanej tabeli `meeting_metadata` w Supabase
   const metaPayload = {
     id: `${cleanOrg}_${meetingId}`,
     organization_id: cleanOrg,
@@ -272,28 +242,12 @@ export async function saveCustomMeetingToSupabase(meeting, orgId = 'skn_seksuolo
 }
 
 /**
- * Usuwa spotkanie z bazy Supabase (oraz z lokalnej pamięci podręcznej).
+ * Usuwa spotkanie z bazy Supabase (`meeting_metadata` oraz lokalnego cache).
  */
 export async function deleteCustomMeetingFromSupabase(meetingId, orgId = 'skn_seksuologii') {
   if (!meetingId) return;
   const cleanOrg = String(orgId || 'skn_seksuologii').trim().toLowerCase();
   const tenantClient = getSupabaseForOrg(cleanOrg);
-
-  // Usuń z tabeli meetings (jeśli istnieje)
-  if (!_meetingsTableMissing) {
-    try {
-      const { error } = await tenantClient
-        .from('meetings')
-        .delete()
-        .eq('organization_id', cleanOrg)
-        .or(`id.eq.${meetingId},code.eq.${meetingId}`);
-      if (error && !isTableNotFoundError(error)) {
-        console.warn('[deleteCustomMeetingFromSupabase] meetings delete warning:', error);
-      }
-    } catch (e) {
-      // ignore
-    }
-  }
 
   // Usuń z meeting_metadata
   try {

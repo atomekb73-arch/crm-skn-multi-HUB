@@ -382,6 +382,23 @@ export async function saveMeetingAttendanceToSupabase({
     }
   }
 
+  // Jeśli przekazano sourceMeetingId (np. custom_1795950643738) różny od kodu spotkania (np. M-3738 lub M11), wyczyść też stare wpisy pod ID
+  if (effectiveSourceMeetingId && effectiveSourceMeetingId !== rawCode && effectiveSourceMeetingId !== cleanCode) {
+    let idDelQuery = client
+      .from('attendance')
+      .delete()
+      .eq('organization_id', cleanOrg)
+      .eq('meeting_code', effectiveSourceMeetingId);
+    if (dateStr) {
+      idDelQuery = idDelQuery.eq('meeting_date', dateStr);
+    }
+    const { error: idDelErr } = await idDelQuery;
+    if (idDelErr) {
+      console.error('[saveMeetingAttendanceToSupabase] Błąd czyszczenia sourceMeetingId:', idDelErr);
+      throw idDelErr;
+    }
+  }
+
   const rowsToInsert = listToSave.map((item, idx) => {
     if (typeof item === 'string') {
       const isIdx = /^\d+$/.test(item.trim());
@@ -706,9 +723,10 @@ export async function syncAllPointsToGAS({ boardTenures = [] }) {
 /**
  * Usuwa frekwencję danego spotkania bezpośrednio z tabeli `attendance` w Supabase.
  */
-export async function deleteMeetingAttendanceFromSupabase(kodSpotkania, dateOrStart = null, orgId = null) {
+export async function deleteMeetingAttendanceFromSupabase(kodSpotkania, dateOrStart = null, orgId = null, sourceMeetingId = null) {
   const rawCode = String(kodSpotkania || '').replace(/\s+/g, ' ').trim();
   const cleanCode = rawCode.replace(/^\[.*?\]\s*/, '').trim();
+  const rawSourceId = sourceMeetingId ? String(sourceMeetingId).trim() : '';
   const cleanOrg = normalizeOrg(orgId || (typeof window !== 'undefined' ? (localStorage.getItem('crm_skn_current_org_id') || localStorage.getItem('crm_active_org_id')) : null) || 'skn_seksuologii');
   const client = getSupabaseForOrg(cleanOrg);
   const dateStr = dateOrStart ? String(dateOrStart).split('T')[0].trim() : '';
@@ -724,6 +742,12 @@ export async function deleteMeetingAttendanceFromSupabase(kodSpotkania, dateOrSt
       const { error: err2 } = await q2;
       if (err2) throw err2;
     }
+  }
+  if (rawSourceId && rawSourceId !== rawCode && rawSourceId !== cleanCode) {
+    let q3 = client.from('attendance').delete().eq('organization_id', cleanOrg).eq('meeting_code', rawSourceId);
+    if (dateStr) q3 = q3.eq('meeting_date', dateStr);
+    const { error: err3 } = await q3;
+    if (err3) throw err3;
   }
   return { status: 'success' };
 }
@@ -1215,12 +1239,12 @@ export const parseAttendanceInput = parseAttendanceText;
 /**
  * Pobiera obecności na wybranym spotkaniu bezpośrednio z tabeli `attendance` w Supabase.
  */
-export async function fetchMeetingAttendanceFromSupabase(meetingCode, sheetId = '', members = [], orgId = null, meetingDate = null) {
+export async function fetchMeetingAttendanceFromSupabase(meetingCode, sheetId = '', members = [], orgId = null, meetingDate = null, meetingId = null) {
   if (Array.isArray(sheetId)) {
     orgId = members && typeof members === 'string' ? members : orgId;
     members = sheetId;
   }
-  if (!meetingCode) return { ok: false, error: 'Brak kodu spotkania' };
+  if (!meetingCode && !meetingId) return { ok: false, error: 'Brak kodu spotkania' };
   const cleanOrg = normalizeOrg(orgId || (typeof window !== 'undefined' ? (localStorage.getItem('crm_skn_current_org_id') || localStorage.getItem('crm_active_org_id')) : null) || 'skn_seksuologii');
   const client = getSupabaseForOrg(cleanOrg);
 
@@ -1232,8 +1256,10 @@ export async function fetchMeetingAttendanceFromSupabase(meetingCode, sheetId = 
     } catch {}
   }
 
-  const rawCodeUpper = String(meetingCode).replace(/\s+/g, ' ').trim().toUpperCase();
+  const rawCodeUpper = String(meetingCode || meetingId || '').replace(/\s+/g, ' ').trim().toUpperCase();
   const cleanCodeUpper = rawCodeUpper.replace(/^\[.*?\]\s*/, '').trim();
+  const rawIdUpper = meetingId ? String(meetingId).replace(/\s+/g, ' ').trim().toUpperCase() : '';
+  const cleanIdUpper = rawIdUpper.replace(/^\[.*?\]\s*/, '').trim();
   const targetDateStr = meetingDate ? String(meetingDate).split('T')[0].trim() : '';
   const targetAcademicYear = targetDateStr ? getAcademicYearFromDate(targetDateStr) : '';
 
@@ -1263,10 +1289,11 @@ export async function fetchMeetingAttendanceFromSupabase(meetingCode, sheetId = 
       if (!itemCode || SYSTEM_PREFIX_RE.test(itemCode)) {
         return false;
       }
-      if (itemCode === rawCodeUpper) return true;
+      if (itemCode === rawCodeUpper || (rawIdUpper && itemCode === rawIdUpper)) return true;
 
       const itemCleanCode = itemCode.replace(/^\[.*?\]\s*/, '').trim();
-      if (itemCleanCode !== cleanCodeUpper) return false;
+      const isCodeMatch = itemCleanCode === cleanCodeUpper || (cleanIdUpper && itemCleanCode === cleanIdUpper);
+      if (!isCodeMatch) return false;
 
       // Jeśli porównujemy kody bazowe (np. [25/26] M02 vs [26/27] M02 lub M02), sprawdź zgodność roku akademickiego / daty
       const rowDateStr = String(row.meeting_date || '').split('T')[0].trim();
