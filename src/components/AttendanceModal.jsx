@@ -52,6 +52,7 @@ import { calculateEventDays, calculateEventPointsBreakdown } from '../utils/poin
 import { saveMeetingAttendanceToSupabase, parseAttendanceLine, updateMemberAliasesInGAS } from '../services/googleSheets';
 import { getAliasesFromStorage, saveAliasesToStorage, getMeetingAttendanceStorageKeys } from '../utils/storage';
 import { matchMemberExact, matchSupervisorExact, isMetadataOrHeaderLine } from '../utils/meetingParser';
+import { formatMeetingCode } from '../utils/helpers';
 
 function findMemberMatch(nameOrIndex, members = [], aliasesMap = {}) {
   return matchMemberExact(nameOrIndex, members, aliasesMap);
@@ -1638,7 +1639,7 @@ export default function AttendanceModal({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
               <span className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px] font-mono tracking-tight shrink-0 shadow-2xs">
-                {String(meeting?.code || 'SPOTKANIE')}
+                {formatMeetingCode(meeting)}
               </span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 shrink-0">
                 Weryfikacja obecności
@@ -1749,7 +1750,7 @@ export default function AttendanceModal({
           <div className="flex items-center gap-3.5 min-w-0 flex-1">
             {/* Stable sized Badge */}
             <div className="h-12 px-3.5 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-md shrink-0 font-mono tracking-tight text-center">
-              {String(meeting?.code || 'SPOTKANIE')}
+              {formatMeetingCode(meeting)}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">

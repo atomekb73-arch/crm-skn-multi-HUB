@@ -25,6 +25,44 @@ export function isCertificateEligible(stats, settings = {}) {
   return percent >= minPercent && count >= minCount;
 }
 
+/**
+ * Czytelne formatowanie identyfikatora spotkania (brak surowych timestampów custom_179... w UI).
+ * Jeśli spotkanie ma krótki kod (np. M01, M22, SPOTKANIE), zwraca ten kod.
+ * Jeśli ID/kod zaczyna się od custom_, zwraca czytelny identyfikator np. M-3738 (M- + 4 ostatnie cyfry).
+ */
+export function formatMeetingCode(meeting) {
+  if (!meeting) return 'M??';
+  const rawCode = String(meeting.code || '').trim().replace(/[\[\]]/g, '');
+  const rawId = String(meeting.id || '').trim();
+
+  // 1. Jeśli spotkanie ma czytelny krótki kod nienależący do custom_ (np. M01, M22)
+  if (rawCode && !rawCode.startsWith('custom_') && !/^\d{12,}$/.test(rawCode)) {
+    const clean = rawCode
+      .replace(/\b20\d\d\/20\d\d\b/g, '')
+      .replace(/\b20\d\d\/\d\d\b/g, '')
+      .replace(/\b\d\d\/\d\d\b/g, '')
+      .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
+      .trim();
+    if (clean) return clean;
+  }
+
+  // 2. Jeśli kod lub ID to timestamp utworzony ręcznie (np. custom_1795950643738)
+  const targetCustomStr = (rawCode.startsWith('custom_') ? rawCode : '') || (rawId.startsWith('custom_') ? rawId : '');
+  if (targetCustomStr) {
+    const digitsOnly = targetCustomStr.replace(/\D/g, '');
+    const suffix = digitsOnly.length >= 4 ? digitsOnly.slice(-4) : digitsOnly || 'WŁ';
+    return `M-${suffix}`;
+  }
+
+  if (rawCode) return rawCode;
+  if (rawId) {
+    const digits = rawId.replace(/\D/g, '');
+    if (digits.length >= 4) return `M-${digits.slice(-4)}`;
+    return rawId.slice(0, 8);
+  }
+  return 'M??';
+}
+
 export function parsePercent(val) {
   if (val == null || val === '') return 0;
   if (typeof val === 'number') {

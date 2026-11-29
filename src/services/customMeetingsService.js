@@ -29,7 +29,7 @@ function normalizeMeetingFromRow(row, orgId) {
   return {
     ...custom,
     id: meetingId,
-    code: row.code || custom.code || meetingId,
+    code: row.code || custom.code || (meetingId && String(meetingId).startsWith('custom_') ? `M-${String(meetingId).replace(/\D/g, '').slice(-4) || '01'}` : meetingId),
     title: row.title || custom.title || 'Spotkanie koła',
     date: row.meeting_date || custom.date || custom.startDate || new Date().toISOString().slice(0, 10),
     startDate: row.start_date || custom.startDate || row.meeting_date || custom.date,

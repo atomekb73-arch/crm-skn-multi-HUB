@@ -60,7 +60,7 @@ import {
   getNormalizedMeetingKey,
 } from '../services/meetingMetadataService';
 import { ACADEMIC_YEARS, getAcademicYearKey, getAcademicYearOptions } from '../utils/academicYear';
-import { getAcademicYearFromDate } from '../utils/helpers';
+import { getAcademicYearFromDate, formatMeetingCode } from '../utils/helpers';
 import AttendanceModal from './AttendanceModal';
 import Modal from './ui/Modal';
 import CalendarSelector, { DEFAULT_CALENDAR_SUB_ID } from './CalendarSelector';
@@ -189,13 +189,7 @@ const MeetingListItem = React.memo(function MeetingListItem({
   const dateAcad = m.date ? getAcademicYearFromDate(m.date) : null;
   const rawYear = String(m.academicYearShort || (dateAcad ? dateAcad.short : (m.academicYear || academicYear || '26/27')));
   const cleanYear = rawYear.replace(/[\[\]]/g, '').replace(/20(\d\d)/g, '$1').trim();
-  const rawCode = String(m.code || m.id || 'M01').replace(/[\[\]]/g, '');
-  const cleanCodeOnly = rawCode
-    .replace(/\b20\d\d\/20\d\d\b/g, '')
-    .replace(/\b20\d\d\/\d\d\b/g, '')
-    .replace(/\b\d\d\/\d\d\b/g, '')
-    .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
-    .trim() || rawCode.trim();
+  const cleanCodeOnly = formatMeetingCode(m);
   const displayCodeBadge = cleanYear ? `${cleanYear} • ${cleanCodeOnly}` : cleanCodeOnly;
   const isNewlyCreated = Boolean(m.isNewlyCreated);
 
@@ -714,10 +708,9 @@ export default function MeetingsTab({
       if (!matchedActive) {
         handleSelectMeeting(activeMeetings[0]);
       } else {
-        const prevCount = selectedMeeting.participantRecords?.length || selectedMeeting.attendees?.length || 0;
-        const nextCount = matchedActive.participantRecords?.length || matchedActive.attendees?.length || 0;
-        const hasLocalUnsavedList = Boolean(rawList && rawList.trim()) && parsedParticipants.length > 0;
-        if (nextCount > prevCount || (nextCount > 0 && parsedParticipants.length === 0 && !hasLocalUnsavedList)) {
+        const prevCount = selectedMeeting.attendanceCount ?? (selectedMeeting.participantRecords?.length || selectedMeeting.attendees?.length || 0);
+        const nextCount = matchedActive.attendanceCount ?? (matchedActive.participantRecords?.length || matchedActive.attendees?.length || 0);
+        if (nextCount !== prevCount || selectedMeeting !== matchedActive) {
           setSelectedMeeting(matchedActive);
           loadMeetingAttendance(matchedActive);
         }
@@ -1479,7 +1472,19 @@ export default function MeetingsTab({
     const saved = getSavedMeetingAttendance(m);
     let participants = null;
 
-    if (saved) {
+    // Supabase jako Single Source of Truth: pierwszeństwo mają rekordy z bazy
+    const hasSupabaseRecords = (Array.isArray(m.participantRecords) && m.participantRecords.length > 0) ||
+                               (Array.isArray(m.attendees) && m.attendees.length > 0);
+
+    if (hasSupabaseRecords) {
+      if (Array.isArray(m.participantRecords) && m.participantRecords.length > 0) {
+        participants = m.participantRecords;
+      } else if (Array.isArray(m.attendees) && m.attendees.length > 0) {
+        participants = m.attendees.map((idx, i) => {
+          return resolveParticipantFromSavedIndex(idx, members, FACULTY_SUPERVISORS, i);
+        });
+      }
+    } else if (saved) {
       if (Array.isArray(saved) && saved.length > 0) {
         participants = saved;
       } else if (Array.isArray(saved.attendees) && saved.attendees.length > 0) {
@@ -1489,12 +1494,6 @@ export default function MeetingsTab({
           return resolveParticipantFromSavedIndex(idx, members, FACULTY_SUPERVISORS, i);
         });
       }
-    } else if (Array.isArray(m.participantRecords) && m.participantRecords.length > 0) {
-      participants = m.participantRecords;
-    } else if (Array.isArray(m.attendees) && m.attendees.length > 0) {
-      participants = m.attendees.map((idx, i) => {
-        return resolveParticipantFromSavedIndex(idx, members, FACULTY_SUPERVISORS, i);
-      });
     }
 
     if (Array.isArray(participants) && participants.length > 0) {
@@ -1504,7 +1503,18 @@ export default function MeetingsTab({
       }).filter(Boolean);
     }
 
-    if (savedListText && savedListText.trim()) {
+    if (hasSupabaseRecords && participants && participants.length > 0) {
+      // Supabase SSOT: synchronizujemy pole tekstowe i parsedParticipants bezpośrednio ze stanem bazy
+      setParsedParticipants(participants);
+      const preview = participants.map(p => {
+        const displayName = p.fullName || p.rawName || p.name || p.member?.fullName || p.nrIndeksu || p.index || 'Uczestnik';
+        return `${displayName}\t${p.joinTime || '18:00'}\t${p.durationStr || `${p.durationMinutes || 60} min`}`;
+      }).join('\n');
+      setRawList(preview);
+      try {
+        localStorage.setItem(listKey, preview);
+      } catch {}
+    } else if (savedListText && savedListText.trim()) {
       setRawList(savedListText);
       if (participants && participants.length > 0) {
         setParsedParticipants(participants);
@@ -2720,27 +2730,12 @@ export default function MeetingsTab({
                             ? 'bg-emerald-200 border-emerald-300 text-emerald-900'
                             : 'bg-indigo-200 border-indigo-300 text-indigo-900'
                         }`}>
-                          {(() => {
-                            const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
-                            const clean = raw
-                              .replace(/\b20\d\d\/20\d\d\b/g, '')
-                              .replace(/\b20\d\d\/\d\d\b/g, '')
-                              .replace(/\b\d\d\/\d\d\b/g, '')
-                              .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
-                              .trim() || raw.trim();
-                            return clean;
-                          })()}
+                          {formatMeetingCode(currentSelectedMeeting)}
                         </span>
                         <button
                           type="button"
                           onClick={() => {
-                            const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
-                            const clean = raw
-                              .replace(/\b20\d\d\/20\d\d\b/g, '')
-                              .replace(/\b20\d\d\/\d\d\b/g, '')
-                              .replace(/\b\d\d\/\d\d\b/g, '')
-                              .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
-                              .trim() || raw.trim();
+                            const clean = formatMeetingCode(currentSelectedMeeting);
                             setEditedCodeValue(clean);
                             setIsEditingCode(true);
                           }}
@@ -2936,7 +2931,7 @@ export default function MeetingsTab({
                 const meet = currentSelectedMeeting || selectedMeeting;
                 const meetKey = getNormalizedMeetingKey(meet);
                 const meta = (meetingMetadataMap && meetingMetadataMap[meetKey]) || {};
-                const verifiedMembersCount = selectedMeetingSavedAttendance?.confirmedCount ?? (selectedMeetingSavedAttendance?.confirmedIndexes?.length || 0);
+                const verifiedMembersCount = meetingsAttendanceCounts.get(meetKey) ?? (meet.attendanceCount ?? (selectedMeetingSavedAttendance?.confirmedCount ?? (selectedMeetingSavedAttendance?.confirmedIndexes?.length || 0)));
                 const currentTotal = meta.total_participants !== undefined && meta.total_participants !== null && meta.total_participants > 0
                   ? meta.total_participants
                   : (verifiedMembersCount || '');
@@ -3075,17 +3070,23 @@ export default function MeetingsTab({
                       Lista z Google Meet / Wklejona lista obecności
                     </span>
                     {(() => {
+                      const meet = currentSelectedMeeting || selectedMeeting;
+                      const meetKey = getNormalizedMeetingKey(meet);
+                      const attendanceCountFromMap = meetingsAttendanceCounts.get(meetKey) ?? (meet?.attendanceCount);
                       const currentSaved = selectedMeetingSavedAttendance;
-                      const isCurrentVerified = !!(currentSaved && (
-                        (currentSaved.confirmedCount !== undefined && currentSaved.confirmedCount > 0) ||
-                        (Array.isArray(currentSaved.confirmedIndexes) && currentSaved.confirmedIndexes.length > 0) ||
-                        (Array.isArray(currentSaved.attendees) && currentSaved.attendees.length > 0) ||
-                        (Array.isArray(currentSaved) && currentSaved.length > 0)
-                      ));
-                      const currentSavedCount = currentSaved?.confirmedCount ??
+                      const isCurrentVerified = Boolean(
+                        (attendanceCountFromMap !== undefined && attendanceCountFromMap > 0) ||
+                        (currentSaved && (
+                          (currentSaved.confirmedCount !== undefined && currentSaved.confirmedCount > 0) ||
+                          (Array.isArray(currentSaved.confirmedIndexes) && currentSaved.confirmedIndexes.length > 0) ||
+                          (Array.isArray(currentSaved.attendees) && currentSaved.attendees.length > 0) ||
+                          (Array.isArray(currentSaved) && currentSaved.length > 0)
+                        ))
+                      );
+                      const currentSavedCount = attendanceCountFromMap ?? (currentSaved?.confirmedCount ??
                         (Array.isArray(currentSaved?.attendees)
                           ? currentSaved.attendees.filter(p => isSupervisorAttendee(p) || p.role === 'speaker' || (p.manualApproved !== undefined ? p.manualApproved : (p.isEligible || p.status === 'approved' || p.status === 'Zaliczona'))).length
-                          : (currentSaved?.confirmedIndexes?.length ?? (selectedMeeting?.attendees?.length || 0)));
+                          : (currentSaved?.confirmedIndexes?.length ?? (selectedMeeting?.attendees?.length || 0))));
 
                       if (!isCurrentVerified) return null;
                       return (
@@ -3481,7 +3482,7 @@ export default function MeetingsTab({
             <div className="px-4 py-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-900/50 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="px-2 py-0.5 rounded-md bg-indigo-500/30 text-indigo-300 font-mono text-xs font-bold border border-indigo-400/30 shrink-0">
-                  {currentSelectedMeeting?.code || selectedMeeting.code || 'M??'}
+                  {formatMeetingCode(currentSelectedMeeting || selectedMeeting)}
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-xs font-bold text-white truncate" title={currentSelectedMeeting?.title || selectedMeeting.title}>
