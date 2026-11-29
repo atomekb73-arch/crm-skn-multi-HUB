@@ -227,6 +227,15 @@ export default defineConfig(({ mode }) => {
             if (id.includes('node_modules/xlsx')) {
               return 'xlsx';
             }
+            if (id.includes('node_modules/jspdf')) {
+              return 'jspdf';
+            }
+            if (id.includes('node_modules/html2canvas')) {
+              return 'html2canvas';
+            }
+            if (id.includes('node_modules/@supabase/')) {
+              return 'supabase';
+            }
             if (id.includes('node_modules/lucide-react')) {
               return 'icons';
             }

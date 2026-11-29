@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, startTransition, lazy, Suspense } from 'react';
 import {
   LayoutDashboard,
   ShieldAlert,
@@ -21,21 +21,23 @@ import {
 import ManagementTab from './components/ManagementTab';
 import QuarantineTab from './components/QuarantineTab';
 import MeetingsTab   from './components/MeetingsTab';
-import DocumentsRepositoryTab from './components/DocumentsRepositoryTab';
-import ResearchTab   from './components/ResearchTab';
-import ReportsTab    from './components/ReportsTab';
-import ToolsTab      from './components/ToolsTab';
-import SettingsTab   from './components/SettingsTab';
 import Navbar        from './components/Navbar';
-import SettingsModal from './components/SettingsModal';
-import SuperAdminPanel from './components/SuperAdminPanel';
-import ChangePasswordPage from './components/ChangePasswordPage';
 import ProfileMenu   from './components/ProfileMenu';
 import SyncIndicator from './components/SyncIndicator';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoginScreen from './components/LoginScreen';
-import SknApplicationForm from './components/SknApplicationForm';
+
+// ── Lazy-loaded heavy modules for optimized bundle splitting & mobile performance ──
+const DocumentsRepositoryTab = lazy(() => import('./components/DocumentsRepositoryTab'));
+const ResearchTab   = lazy(() => import('./components/ResearchTab'));
+const ReportsTab    = lazy(() => import('./components/ReportsTab'));
+const ToolsTab      = lazy(() => import('./components/ToolsTab'));
+const SettingsTab   = lazy(() => import('./components/SettingsTab'));
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
+const SuperAdminPanel = lazy(() => import('./components/SuperAdminPanel'));
+const ChangePasswordPage = lazy(() => import('./components/ChangePasswordPage'));
+const SknApplicationForm = lazy(() => import('./components/SknApplicationForm'));
 import { supabase, isValidUUID, fetchAllTenantRows } from './supabaseClient';
 import { useAuth } from './context/AuthContext';
 import { useOrg } from './context/OrgContext';
@@ -115,6 +117,15 @@ try {
   }
 } catch (e) {
   console.warn('[SWR] Błąd podczas czyszczenia przerośniętych kluczy:', e);
+}
+
+function TabLoadingFallback() {
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[300px] py-20 text-slate-400">
+      <div className="w-9 h-9 border-3 border-purple-600/25 border-t-purple-600 rounded-full animate-spin mb-3.5" />
+      <span className="text-xs font-semibold text-slate-500 tracking-wide">Ładowanie modułu...</span>
+    </div>
+  );
 }
 
 export default function App() {
@@ -3531,7 +3542,11 @@ export default function App() {
   ) : null;
 
   if (showPublicForm) {
-    return <SknApplicationForm orgId={urlOrgParam} />;
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <SknApplicationForm orgId={urlOrgParam} />
+      </Suspense>
+    );
   }
 
   if (!isAuthenticated || !user) {
@@ -3539,7 +3554,11 @@ export default function App() {
   }
 
   if (user?.mustChangePassword && user?.email?.toLowerCase().trim() !== GLOBAL_SUPERADMIN_EMAIL) {
-    return <ChangePasswordPage />;
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <ChangePasswordPage />
+      </Suspense>
+    );
   }
 
   return (
@@ -4005,7 +4024,8 @@ export default function App() {
         {/* Tabs */}
         {(!loading || members.length > 0 || quarantine.length > 0) && (
           <ErrorBoundary>
-            {(() => {
+            <Suspense fallback={<TabLoadingFallback />}>
+              {(() => {
               switch (activeTab) {
                 case 'members':
                   if (membersSubTab === 'quarantine') {
@@ -4207,27 +4227,31 @@ export default function App() {
                   );
               }
             })()}
+            </Suspense>
           </ErrorBoundary>
         )}
       </main>
 
-      {/* ── Multi-Tenant Settings Modal ─────────────────────────────────────── */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => {
-          setIsSettingsOpen(false);
-          handleRefreshData();
-        }}
-      />
+      {/* ── Multi-Tenant Settings Modal & Superadmin Panel (Lazy Loaded) ─────── */}
+      <Suspense fallback={null}>
+        {isSettingsOpen && (
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => {
+              setIsSettingsOpen(false);
+              handleRefreshData();
+            }}
+          />
+        )}
 
-      {/* ── Exclusive Superadmin Panel (tylko atomekb73@gmail.com) ────────── */}
-      {isExclusiveGlobalSuperadmin && (
-        <SuperAdminPanel
-          isOpen={isSuperAdminPanelOpen}
-          onClose={() => setIsSuperAdminPanelOpen(false)}
-          onPermissionsChanged={() => revalidateSessionAccess?.()}
-        />
-      )}
+        {isExclusiveGlobalSuperadmin && isSuperAdminPanelOpen && (
+          <SuperAdminPanel
+            isOpen={isSuperAdminPanelOpen}
+            onClose={() => setIsSuperAdminPanelOpen(false)}
+            onPermissionsChanged={() => revalidateSessionAccess?.()}
+          />
+        )}
+      </Suspense>
 
       {/* ── PWA Mobile Install Banner (Floating on mobile browsers) ─────────── */}
       <PwaInstallPrompt variant="banner" />
