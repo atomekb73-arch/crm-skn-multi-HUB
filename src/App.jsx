@@ -70,6 +70,7 @@ import {
   setOrgStorage,
   getMeetingAttendanceStorageKeys,
 } from './utils/storage';
+import { fetchCustomMeetingsFromSupabase } from './services/customMeetingsService';
 
 const TABS = [
   { id: 'management', label: 'Zarządzanie',                   icon: LayoutDashboard },
@@ -619,8 +620,17 @@ export default function App() {
         ...ignored.map(id => String(id).trim().replace(/[\[\]]/g, ''))
       ].filter(Boolean));
 
+      // Pobierz spotkania dodane ręcznie bezpośrednio z bazy Supabase (Single Source of Truth)
+      let customMeetings = [];
+      try {
+        customMeetings = await fetchCustomMeetingsFromSupabase(currentOrg.id);
+      } catch (e) {
+        console.warn('[fetchMeetings] Błąd pobierania custom_meetings z Supabase, używam cache lokalnego:', e);
+        customMeetings = getCustomMeetings(currentOrg.id);
+      }
+
       // Filtruj spotkania własne (custom_meetings) ściśle do bieżącej organizacji
-      const customMeetings = getCustomMeetings(currentOrg.id).filter(cm => {
+      const filteredCustomMeetings = (customMeetings || []).filter(cm => {
         const cOrg = cm.organization_id ? String(cm.organization_id).trim().toLowerCase() : '';
         return !cOrg || cOrg === targetOrgId || cOrg === currentOrg.id;
       });
@@ -628,7 +638,7 @@ export default function App() {
 
       // Scal ze spotkaniami dodanymi ręcznie
       const allMeetings = [...legitimateMeetings];
-      customMeetings.forEach(cm => {
+      filteredCustomMeetings.forEach(cm => {
         if (!allMeetings.some(m => (m.id && cm.id && m.id === cm.id) || (m.code && cm.code && m.code === cm.code))) {
           allMeetings.push(cm);
         }
@@ -638,9 +648,14 @@ export default function App() {
       const ACTIVE_CRM_CLUB_IDS = ['skn_seksuologii', 'uzaleznienia', 'psychoonkologia', 'skn_dzieci_i_mlodziezy'];
       const otherActiveClubIds = ACTIVE_CRM_CLUB_IDS.filter(cid => cid !== targetOrgId && cid !== currentOrg.id);
 
-      otherActiveClubIds.forEach(otherOrgId => {
+      for (const otherOrgId of otherActiveClubIds) {
         try {
-          const otherCustoms = getCustomMeetings(otherOrgId);
+          let otherCustoms = [];
+          try {
+            otherCustoms = await fetchCustomMeetingsFromSupabase(otherOrgId);
+          } catch {
+            otherCustoms = getCustomMeetings(otherOrgId);
+          }
           let otherMetaMap = {};
           if (typeof window !== 'undefined' && window.localStorage) {
             const rawOtherMeta = localStorage.getItem(getOrgKey(otherOrgId, 'crm_meeting_metadata'));
@@ -677,7 +692,7 @@ export default function App() {
         } catch (err) {
           console.warn('[loadMeetings] Błąd wczytywania współdzielonych spotkań z koła', otherOrgId, err);
         }
-      });
+      }
 
       // Odfiltruj Kosz i ignorowane spotkania (WYŁĄCZNIE po ID i kodzie, nigdy po samej dacie!)
       const finalMeetings = allMeetings
@@ -885,7 +900,12 @@ export default function App() {
       const fallback = getCanonicalMeetingsForOrg(currentOrg.id);
       const trash = getMeetingsTrash(currentOrg.id);
       const trashIds = new Set(trash.map(t => String(t.id || t.code || t.date).trim()));
-      const customMeetings = getCustomMeetings(currentOrg.id);
+      let customMeetings = [];
+      try {
+        customMeetings = await fetchCustomMeetingsFromSupabase(currentOrg.id);
+      } catch {
+        customMeetings = getCustomMeetings(currentOrg.id);
+      }
       const overrides = getMeetingOverrides(currentOrg.id);
 
       const allFallback = [...fallback];

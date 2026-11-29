@@ -82,6 +82,11 @@ import {
   getMeetingOverrides,
   saveMeetingOverride,
 } from '../utils/storage';
+import {
+  saveCustomMeetingToSupabase,
+  fetchCustomMeetingsFromSupabase,
+  deleteCustomMeetingFromSupabase,
+} from '../services/customMeetingsService';
 
 const normalizeDiacritics = (str) => {
   if (!str) return "";
@@ -486,6 +491,7 @@ export default function MeetingsTab({
   const [meetingToPermanentDelete, setMeetingToPermanentDelete] = useState(null);
   const [meetingToEdit, setMeetingToEdit] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isSavingNewMeeting, setIsSavingNewMeeting] = useState(false);
   const [newMeetingForm, setNewMeetingForm] = useState({
     code: '',
     title: '',
@@ -529,6 +535,16 @@ export default function MeetingsTab({
     setTrashList(getMeetingsTrash(orgId));
     setCustomMeetings(getCustomMeetings(orgId));
     setMeetingOverrides(getMeetingOverrides(orgId));
+
+    fetchCustomMeetingsFromSupabase(orgId)
+      .then((cms) => {
+        if (Array.isArray(cms)) {
+          setCustomMeetings(cms);
+        }
+      })
+      .catch((err) => {
+        console.warn('[MeetingsTab] fetchCustomMeetingsFromSupabase warning:', err);
+      });
   }, [currentOrg?.id]);
 
   // Compute all effective meetings combining props + custom meetings + overrides with strict subcalendar isolation
@@ -815,7 +831,7 @@ export default function MeetingsTab({
     }));
   };
 
-  const handleSaveNewMeeting = (e) => {
+  const handleSaveNewMeeting = async (e) => {
     if (e) e.preventDefault();
     if (!newMeetingForm.title?.trim()) {
       showToast('Wprowadź tytuł spotkania.');
@@ -853,149 +869,171 @@ export default function MeetingsTab({
 
     const orgId = currentOrg?.id || 'default';
 
-    if (meetingToEdit) {
-      // ── Tryb Edycji Istniejącego Spotkania ──────────────────────────────
-      const targetId = meetingToEdit.id || meetingToEdit.code;
-      const updatedMeeting = {
-        ...meetingToEdit,
-        code: cleanCode,
-        title: newMeetingForm.title.trim(),
-        date: startDateVal,
-        startDate: startDateVal,
-        endDate: endDateVal,
-        daysCount: daysCount,
-        eventMode: newMeetingForm.eventMode || 'stacjonarnie',
-        mode: newMeetingForm.eventMode || 'stacjonarnie',
-        forma: newMeetingForm.eventMode === 'online' ? 'Online' : (newMeetingForm.eventMode === 'hybrydowo' ? 'Hybrydowo' : 'Stacjonarnie'),
-        time: newMeetingForm.time || '18:00 - 19:30',
-        formattedDate: formattedDateStr,
-        speaker: newMeetingForm.speaker?.trim() || meetingToEdit.speaker || 'Prelegent / Zarząd Koła',
-        who: newMeetingForm.speaker?.trim() || meetingToEdit.who || 'Prelegent / Zarząd Koła',
-        type: newMeetingForm.defaultType,
-        meetingType: newMeetingForm.defaultType,
-        category: newMeetingForm.defaultType,
-        isUpcoming: new Date(endDateVal || startDateVal) >= new Date(),
-      };
+    setIsSavingNewMeeting(true);
 
-      const updatedOverrides = saveMeetingOverride(orgId, targetId, {
-        code: cleanCode,
-        title: updatedMeeting.title,
-        date: startDateVal,
-        startDate: startDateVal,
-        endDate: endDateVal,
-        daysCount: daysCount,
-        eventMode: updatedMeeting.eventMode,
-        mode: updatedMeeting.mode,
-        forma: updatedMeeting.forma,
-        time: updatedMeeting.time,
-        formattedDate: formattedDateStr,
-        speaker: updatedMeeting.speaker,
-        who: updatedMeeting.who,
-        type: newMeetingForm.defaultType,
-        meetingType: newMeetingForm.defaultType,
-        category: newMeetingForm.defaultType,
-      });
-      setMeetingOverrides(updatedOverrides);
+    try {
+      if (meetingToEdit) {
+        // ── Tryb Edycji Istniejącego Spotkania ──────────────────────────────
+        const targetId = meetingToEdit.id || meetingToEdit.code;
+        const updatedMeeting = {
+          ...meetingToEdit,
+          code: cleanCode,
+          title: newMeetingForm.title.trim(),
+          date: startDateVal,
+          startDate: startDateVal,
+          endDate: endDateVal,
+          daysCount: daysCount,
+          eventMode: newMeetingForm.eventMode || 'stacjonarnie',
+          mode: newMeetingForm.eventMode || 'stacjonarnie',
+          forma: newMeetingForm.eventMode === 'online' ? 'Online' : (newMeetingForm.eventMode === 'hybrydowo' ? 'Hybrydowo' : 'Stacjonarnie'),
+          time: newMeetingForm.time || '18:00 - 19:30',
+          formattedDate: formattedDateStr,
+          speaker: newMeetingForm.speaker?.trim() || meetingToEdit.speaker || 'Prelegent / Zarząd Koła',
+          who: newMeetingForm.speaker?.trim() || meetingToEdit.who || 'Prelegent / Zarząd Koła',
+          type: newMeetingForm.defaultType,
+          meetingType: newMeetingForm.defaultType,
+          category: newMeetingForm.defaultType,
+          isUpcoming: new Date(endDateVal || startDateVal) >= new Date(),
+        };
 
-      if (meetingToEdit.isCustom) {
-        const updatedCustoms = saveCustomMeeting(orgId, updatedMeeting);
-        setCustomMeetings(updatedCustoms);
+        const updatedOverrides = saveMeetingOverride(orgId, targetId, {
+          code: cleanCode,
+          title: updatedMeeting.title,
+          date: startDateVal,
+          startDate: startDateVal,
+          endDate: endDateVal,
+          daysCount: daysCount,
+          eventMode: updatedMeeting.eventMode,
+          mode: updatedMeeting.mode,
+          forma: updatedMeeting.forma,
+          time: updatedMeeting.time,
+          formattedDate: formattedDateStr,
+          speaker: updatedMeeting.speaker,
+          who: updatedMeeting.who,
+          type: newMeetingForm.defaultType,
+          meetingType: newMeetingForm.defaultType,
+          category: newMeetingForm.defaultType,
+        });
+        setMeetingOverrides(updatedOverrides);
+
+        if (meetingToEdit.isCustom) {
+          await saveCustomMeetingToSupabase(updatedMeeting, orgId);
+          setCustomMeetings(prev => prev.map(m => (m.id === targetId || m.code === cleanCode) ? updatedMeeting : m));
+        }
+
+        if (newMeetingForm.defaultType) {
+          const newCustomTypes = { ...customTypes, [targetId]: newMeetingForm.defaultType, [cleanCode]: newMeetingForm.defaultType };
+          setCustomTypes(newCustomTypes);
+          try {
+            localStorage.setItem(getStorageKey('crm_meeting_types'), JSON.stringify(newCustomTypes));
+          } catch {}
+        }
+
+        // Synchronizacja metadanych spotkania z Supabase (meeting_metadata)
+        const totalParticipantsNum = Number(newMeetingForm.totalParticipants) > 0 ? Number(newMeetingForm.totalParticipants) : 0;
+        const coOrganizersList = Array.isArray(newMeetingForm.coOrganizers) ? newMeetingForm.coOrganizers : [];
+        const metaItem = {
+          organization_id: orgId,
+          meeting_key: targetId,
+          title: updatedMeeting.title,
+          meeting_date: startDateVal,
+          meeting_type: newMeetingForm.defaultType,
+          total_participants: totalParticipantsNum,
+          co_organizers: coOrganizersList,
+          custom_payload: { eventMode: updatedMeeting.eventMode, speaker: updatedMeeting.speaker },
+        };
+        saveMeetingMetadataToSupabase(metaItem);
+        setMeetingMetadataMap(prev => ({
+          ...prev,
+          [targetId]: metaItem,
+          ...(cleanCode ? { [cleanCode]: metaItem } : {}),
+        }));
+
+        setSelectedMeeting(updatedMeeting);
+        setIsAddModalOpen(false);
+        setMeetingToEdit(null);
+        showToast('Zaktualizowano spotkanie.');
+      } else {
+        // ── Tryb Tworzenia Nowego Spotkania (Supabase Single Source of Truth) ──
+        const newMeetingId = `custom_${Date.now()}`;
+        const newMeeting = {
+          id: newMeetingId,
+          code: cleanCode,
+          title: newMeetingForm.title.trim(),
+          date: startDateVal,
+          startDate: startDateVal,
+          endDate: endDateVal,
+          daysCount: daysCount,
+          eventMode: newMeetingForm.eventMode || 'stacjonarnie',
+          mode: newMeetingForm.eventMode || 'stacjonarnie',
+          forma: newMeetingForm.eventMode === 'online' ? 'Online' : (newMeetingForm.eventMode === 'hybrydowo' ? 'Hybrydowo' : 'Stacjonarnie'),
+          time: newMeetingForm.time || '18:00 - 19:30',
+          formattedDate: formattedDateStr,
+          speaker: newMeetingForm.speaker?.trim() || 'Prelegent / Zarząd Koła',
+          academicYear: academicYear && academicYear !== 'custom' ? academicYear : getAcademicYearFromDate(startDateVal).full,
+          academicYearShort: getAcademicYearFromDate(startDateVal).short,
+          academicYearCode: `[${getAcademicYearFromDate(startDateVal).short}]`,
+          type: newMeetingForm.defaultType,
+          meetingType: newMeetingForm.defaultType,
+          isCustom: true,
+          isUpcoming: new Date(endDateVal || startDateVal) >= new Date(),
+          isNewlyCreated: true, // Tymczasowe przypięcie na samej górze po dodaniu (State UX)
+          attendees: [],
+          participantRecords: [],
+        };
+
+        // Zapis do Supabase (SSOT) – rzuca wyjątek w razie jakiegokolwiek błędu
+        const savedMeeting = await saveCustomMeetingToSupabase(newMeeting, orgId);
+
+        setCustomMeetings(prev => [
+          { ...savedMeeting, isNewlyCreated: true },
+          ...prev.filter(m => m.id !== savedMeeting.id && m.code !== savedMeeting.code)
+        ]);
+
+        if (newMeetingForm.defaultType) {
+          const newCustomTypes = { ...customTypes, [savedMeeting.id]: newMeetingForm.defaultType, [cleanCode]: newMeetingForm.defaultType };
+          setCustomTypes(newCustomTypes);
+          try {
+            localStorage.setItem(getStorageKey('crm_meeting_types'), JSON.stringify(newCustomTypes));
+          } catch {}
+        }
+
+        // Synchronizacja metadanych nowego spotkania z Supabase (meeting_metadata)
+        const totalParticipantsNum = Number(newMeetingForm.totalParticipants) > 0 ? Number(newMeetingForm.totalParticipants) : 0;
+        const coOrganizersList = Array.isArray(newMeetingForm.coOrganizers) ? newMeetingForm.coOrganizers : [];
+        const newMetaItem = {
+          organization_id: orgId,
+          meeting_key: savedMeeting.id,
+          title: savedMeeting.title,
+          meeting_date: startDateVal,
+          meeting_type: newMeetingForm.defaultType,
+          total_participants: totalParticipantsNum,
+          co_organizers: coOrganizersList,
+          custom_payload: { eventMode: savedMeeting.eventMode, speaker: savedMeeting.speaker },
+        };
+        saveMeetingMetadataToSupabase(newMetaItem);
+        setMeetingMetadataMap(prev => ({
+          ...prev,
+          [savedMeeting.id]: newMetaItem,
+          ...(cleanCode ? { [cleanCode]: newMetaItem } : {}),
+        }));
+
+        setIsAddModalOpen(false);
+        handleSelectMeeting(savedMeeting, true);
+        setViewMode('active');
+        if (onRefreshMeetings) {
+          onRefreshMeetings();
+        }
+        showToast('Spotkanie zostało pomyślnie zapisane w bazie chmurowej Supabase!');
       }
-
-      if (newMeetingForm.defaultType) {
-        const newCustomTypes = { ...customTypes, [targetId]: newMeetingForm.defaultType, [cleanCode]: newMeetingForm.defaultType };
-        setCustomTypes(newCustomTypes);
-        try {
-          localStorage.setItem(getStorageKey('crm_meeting_types'), JSON.stringify(newCustomTypes));
-        } catch {}
-      }
-
-      // Synchronizacja metadanych spotkania z Supabase (meeting_metadata)
-      const totalParticipantsNum = Number(newMeetingForm.totalParticipants) > 0 ? Number(newMeetingForm.totalParticipants) : 0;
-      const coOrganizersList = Array.isArray(newMeetingForm.coOrganizers) ? newMeetingForm.coOrganizers : [];
-      const metaItem = {
-        organization_id: orgId,
-        meeting_key: targetId,
-        title: updatedMeeting.title,
-        meeting_date: startDateVal,
-        meeting_type: newMeetingForm.defaultType,
-        total_participants: totalParticipantsNum,
-        co_organizers: coOrganizersList,
-        custom_payload: { eventMode: updatedMeeting.eventMode, speaker: updatedMeeting.speaker },
-      };
-      saveMeetingMetadataToSupabase(metaItem);
-      setMeetingMetadataMap(prev => ({
-        ...prev,
-        [targetId]: metaItem,
-        ...(cleanCode ? { [cleanCode]: metaItem } : {}),
-      }));
-
-      setSelectedMeeting(updatedMeeting);
-      setIsAddModalOpen(false);
-      setMeetingToEdit(null);
-    } else {
-      // ── Tryb Tworzenia Nowego Spotkania ─────────────────────────────────
-      const newMeetingId = `custom_${Date.now()}`;
-      const newMeeting = {
-        id: newMeetingId,
-        code: cleanCode,
-        title: newMeetingForm.title.trim(),
-        date: startDateVal,
-        startDate: startDateVal,
-        endDate: endDateVal,
-        daysCount: daysCount,
-        eventMode: newMeetingForm.eventMode || 'stacjonarnie',
-        mode: newMeetingForm.eventMode || 'stacjonarnie',
-        forma: newMeetingForm.eventMode === 'online' ? 'Online' : (newMeetingForm.eventMode === 'hybrydowo' ? 'Hybrydowo' : 'Stacjonarnie'),
-        time: newMeetingForm.time,
-        formattedDate: formattedDateStr,
-        speaker: newMeetingForm.speaker?.trim() || 'Prelegent / Zarząd Koła',
-        academicYear: academicYear && academicYear !== 'custom' ? academicYear : getAcademicYearFromDate(startDateVal).full,
-        academicYearShort: getAcademicYearFromDate(startDateVal).short,
-        academicYearCode: `[${getAcademicYearFromDate(startDateVal).short}]`,
-        type: newMeetingForm.defaultType,
-        meetingType: newMeetingForm.defaultType,
-        isCustom: true,
-        isUpcoming: new Date(endDateVal || startDateVal) >= new Date(),
-        isNewlyCreated: true, // Tymczasowe przypięcie na samej górze po dodaniu (State UX)
-        attendees: [],
-        participantRecords: [],
-      };
-
-      const updated = saveCustomMeeting(orgId, newMeeting);
-      setCustomMeetings(updated.map(m => m.id === newMeetingId ? { ...m, isNewlyCreated: true } : m));
-
-      if (newMeetingForm.defaultType) {
-        const newCustomTypes = { ...customTypes, [newMeetingId]: newMeetingForm.defaultType, [cleanCode]: newMeetingForm.defaultType };
-        setCustomTypes(newCustomTypes);
-        try {
-          localStorage.setItem(getStorageKey('crm_meeting_types'), JSON.stringify(newCustomTypes));
-        } catch {}
-      }
-
-      // Synchronizacja metadanych nowego spotkania z Supabase (meeting_metadata)
-      const totalParticipantsNum = Number(newMeetingForm.totalParticipants) > 0 ? Number(newMeetingForm.totalParticipants) : 0;
-      const coOrganizersList = Array.isArray(newMeetingForm.coOrganizers) ? newMeetingForm.coOrganizers : [];
-      const newMetaItem = {
-        organization_id: orgId,
-        meeting_key: newMeetingId,
-        title: newMeeting.title,
-        meeting_date: startDateVal,
-        meeting_type: newMeetingForm.defaultType,
-        total_participants: totalParticipantsNum,
-        co_organizers: coOrganizersList,
-        custom_payload: { eventMode: newMeeting.eventMode, speaker: newMeeting.speaker },
-      };
-      saveMeetingMetadataToSupabase(newMetaItem);
-      setMeetingMetadataMap(prev => ({
-        ...prev,
-        [newMeetingId]: newMetaItem,
-        ...(cleanCode ? { [cleanCode]: newMetaItem } : {}),
-      }));
-
-      setIsAddModalOpen(false);
-      handleSelectMeeting(newMeeting, true);
-      setViewMode('active');
+    } catch (err) {
+      console.error('[MeetingsTab] Błąd zapisu spotkania do Supabase:', err);
+      const errCode = err?.code ? ` [${err.code}]` : '';
+      showToast(`BŁĄD ZAPISU DO BAZY SUPABASE${errCode}: ${err.message || 'Nieznany błąd'}. Spotkanie NIE zostało zapisane.`, 'error');
+      // Zero cichych błędów: nie zamykamy modala ani nie dodajemy do stanu
+      return;
+    } finally {
+      setIsSavingNewMeeting(false);
     }
   };
 
@@ -1176,6 +1214,9 @@ export default function MeetingsTab({
     setTrashList(updatedTrash);
 
     if (meetingToPermanentDelete.isCustom) {
+      deleteCustomMeetingFromSupabase(mId, orgId).catch(err => {
+        console.warn('[MeetingsTab] Błąd usuwania custom meeting z Supabase:', err);
+      });
       const updatedCustom = deleteCustomMeeting(orgId, mId);
       setCustomMeetings(updatedCustom);
     }
@@ -4026,10 +4067,20 @@ export default function MeetingsTab({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5"
+              disabled={isSavingNewMeeting}
+              className={`px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition cursor-pointer flex items-center gap-1.5 ${isSavingNewMeeting ? 'opacity-60 cursor-not-allowed' : ''}`}
             >
-              {meetingToEdit ? <Save size={14} /> : <Plus size={14} />}
-              <span>{meetingToEdit ? 'Zapisz zmiany w spotkaniu' : 'Dodaj spotkanie'}</span>
+              {isSavingNewMeeting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Zapisywanie w Supabase...</span>
+                </>
+              ) : (
+                <>
+                  {meetingToEdit ? <Save size={14} /> : <Plus size={14} />}
+                  <span>{meetingToEdit ? 'Zapisz zmiany w spotkaniu' : 'Dodaj spotkanie'}</span>
+                </>
+              )}
             </button>
           </>
         }

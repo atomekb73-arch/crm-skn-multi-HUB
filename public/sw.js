@@ -39,8 +39,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
   // Nigdy nie przechwytujemy w Service Workerze żądań cross-origin (Google Fonts, Supabase,
-  // Vercel Live, Teamup, Google Apps Script) ani endpointów API — przeglądarka obsługuje je natywnie
+  // Vercel Live, Teamup, Google Apps Script) ani endpointów API — przeglądarka obsługuje je natywnie (NetworkOnly)
   if (
+    url.hostname.includes('supabase.co') ||
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/api-teamup/') ||
