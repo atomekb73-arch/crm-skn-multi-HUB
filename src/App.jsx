@@ -16,6 +16,7 @@ import {
   FolderKanban,
   Microscope,
   Menu,
+  Trash2,
 } from 'lucide-react';
 import ManagementTab from './components/ManagementTab';
 import QuarantineTab from './components/QuarantineTab';
@@ -3195,6 +3196,30 @@ export default function App() {
   const pendingCount = quarantine.length;
   const activeMembersCount = members.filter(isMemberActive).length;
 
+  const [meetingsMobileMeta, setMeetingsMobileMeta] = useState(() => ({
+    trashCount: (getMeetingsTrash(currentOrg?.id || 'default') || []).length,
+    activeCount: (meetings || []).length,
+    viewMode: 'active',
+  }));
+
+  useEffect(() => {
+    const handleMeta = (e) => {
+      if (e.detail) {
+        setMeetingsMobileMeta(prev => ({ ...prev, ...e.detail }));
+      }
+    };
+    window.addEventListener('crm:meetings-meta-changed', handleMeta);
+    return () => window.removeEventListener('crm:meetings-meta-changed', handleMeta);
+  }, []);
+
+  useEffect(() => {
+    setMeetingsMobileMeta(prev => ({
+      ...prev,
+      trashCount: (getMeetingsTrash(currentOrg?.id || 'default') || []).length,
+      activeCount: (meetings || []).length,
+    }));
+  }, [currentOrg?.id, meetings]);
+
   const customMeetingTypes = useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem(getStorageKey ? getStorageKey('crm_meeting_types') : 'crm_meeting_types') || '{}');
@@ -3406,24 +3431,24 @@ export default function App() {
 
       {/* ── Header with Bulletproof Z-Index & Clean Responsive Tiering ─────────── */}
       <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-md sticky top-0 z-50 print:hidden w-full shadow-xs">
-        {/* MOBILE ONLY (< 768px): Kompaktowy, jednowierszowy górny pasek */}
-        <div className="flex md:hidden h-14 px-3 items-center justify-between w-full">
-          {/* Po lewej: małe kółko/logo koła + krótki kod/skrót koła + dyskretna zielona kropka statusu synchronizacji */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-[10.5px] text-white shadow-xs shrink-0 select-none ${
+        {/* MOBILE ONLY (< 768px): Kompaktowy, jednowierszowy górny pasek z akcjami modułu */}
+        <div className="flex md:hidden h-12 px-2.5 items-center gap-1.5 w-full">
+          {/* 1) Po lewej: logo koła + krótki kod + zielona kropka statusu synchronizacji */}
+          <div className="flex items-center gap-1.5 shrink-0 min-w-0">
+            <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-[10px] text-white shadow-2xs shrink-0 select-none ${
               theme?.headerBadgeGradient || 'bg-gradient-to-br from-purple-700 via-violet-700 to-indigo-800'
             }`}>
               {theme?.badgeText || (currentOrg.id === 'uzaleznienia' ? 'UZAL' : currentOrg.id === 'psychoonkologia' ? 'ONKO' : currentOrg.id === 'skn_dzieci_i_mlodziezy' ? 'PDiM' : 'SEKS')}
             </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-extrabold text-xs text-slate-900 tracking-tight truncate">
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="font-extrabold text-[11px] text-slate-900 tracking-tight whitespace-nowrap">
                 {currentOrg.tag ? (currentOrg.tag.includes('SKN') ? currentOrg.tag : `SKN-${currentOrg.tag}`) : (theme?.badgeText ? `SKN-${theme.badgeText}` : 'SKN')}
               </span>
               <span
                 title={isSyncing ? 'Trwa synchronizacja...' : cloudSyncStatus.status === 'error' ? 'Błąd synchronizacji' : 'Zsynchronizowano'}
-                className="flex items-center shrink-0"
+                className="flex items-center shrink-0 ml-0.5"
               >
-                <span className={`w-2 h-2 rounded-full ${
+                <span className={`w-1.5 h-1.5 rounded-full ${
                   isSyncing
                     ? 'bg-indigo-500 animate-pulse'
                     : cloudSyncStatus.status === 'error'
@@ -3434,14 +3459,47 @@ export default function App() {
             </div>
           </div>
 
-          {/* Po prawej: jeden wyraźny przycisk Menu z ikoną hamburgera */}
+          {/* 2 & 3) Akcje modułu Spotkań (widoczne w zakładce 'meetings') */}
+          {activeTab === 'meetings' && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Kompaktowy przycisk Kosza */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('crm:meetings-toggle-trash'))}
+                className={`h-7.5 px-2 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer border ${
+                  meetingsMobileMeta.viewMode === 'trash'
+                    ? 'bg-rose-100 text-rose-800 border-rose-300 ring-1 ring-rose-200'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200/90'
+                }`}
+                title={meetingsMobileMeta.viewMode === 'trash' ? 'Przełącz na aktywne spotkania' : 'Pokaż kosz spotkań'}
+                aria-label="Kosz spotkań"
+              >
+                <Trash2 size={12} className={meetingsMobileMeta.viewMode === 'trash' ? 'text-rose-600' : 'text-slate-500'} />
+                <span className="font-mono">({meetingsMobileMeta.trashCount})</span>
+              </button>
+
+              {/* Kompaktowy przycisk Dodaj */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('crm:meetings-open-add-modal'))}
+                className={`h-7.5 px-2.5 rounded-lg text-xs font-bold text-white shadow-2xs transition cursor-pointer flex items-center justify-center shrink-0 active:scale-95 ${
+                  theme?.actionButtonBg || 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700'
+                }`}
+                title="Dodaj nowe spotkanie"
+              >
+                <span>Dodaj</span>
+              </button>
+            </div>
+          )}
+
+          {/* 4) Po prawej stronie (ml-auto): kompaktowy przycisk ☰ Menu */}
           <button
             type="button"
             onClick={() => setIsMobileDrawerOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-bold transition cursor-pointer border border-slate-200/80 shrink-0"
+            className="ml-auto flex items-center gap-1 h-7.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-bold transition cursor-pointer border border-slate-200/80 shrink-0"
             aria-label="Otwórz menu mobilne"
           >
-            <Menu size={16} className="text-slate-700" />
+            <Menu size={14} className="text-slate-700" />
             <span>Menu</span>
           </button>
         </div>
@@ -3799,6 +3857,7 @@ export default function App() {
           settingsToolsSubTab={settingsToolsSubTab}
           setSettingsToolsSubTab={setSettingsToolsSubTab}
           membersMetrics={membersMetrics}
+          meetingsCount={meetingsMobileMeta.activeCount || meetings.length}
         />
 
         {/* Skeleton loading state on first load */}
@@ -3919,6 +3978,7 @@ export default function App() {
                       customStartDate={customStartDate}
                       customEndDate={customEndDate}
                       onCustomDateChange={handleCustomDateChange}
+                      onMeetingsMetaChange={(meta) => setMeetingsMobileMeta(prev => ({ ...prev, ...meta }))}
                     />
                   );
 

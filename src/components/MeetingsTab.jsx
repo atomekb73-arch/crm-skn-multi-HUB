@@ -317,6 +317,7 @@ export default function MeetingsTab({
   customStartDate,
   customEndDate,
   onCustomDateChange,
+  onMeetingsMetaChange,
 }) {
   const { currentOrg, getStorageKey } = useOrg();
   const { user, isViewer } = useAuth();
@@ -747,6 +748,35 @@ export default function MeetingsTab({
     });
     setIsAddModalOpen(true);
   };
+
+  // Obsługa zdarzeń z paska mobilnego (przełączanie Kosza i otwieranie dodawania spotkania)
+  useEffect(() => {
+    const handleToggleTrashEvent = () => {
+      setViewMode(prev => (prev === 'trash' ? 'active' : 'trash'));
+    };
+    const handleOpenAddEvent = () => {
+      handleOpenAddModal();
+    };
+
+    window.addEventListener('crm:meetings-toggle-trash', handleToggleTrashEvent);
+    window.addEventListener('crm:meetings-open-add-modal', handleOpenAddEvent);
+
+    return () => {
+      window.removeEventListener('crm:meetings-toggle-trash', handleToggleTrashEvent);
+      window.removeEventListener('crm:meetings-open-add-modal', handleOpenAddEvent);
+    };
+  }, [allEffectiveMeetings]);
+
+  // Synchronizacja liczników i trybu widoku z górnym paskiem mobilnym
+  useEffect(() => {
+    const meta = {
+      trashCount: trashList.length,
+      activeCount: activeMeetings.length,
+      viewMode,
+    };
+    window.dispatchEvent(new CustomEvent('crm:meetings-meta-changed', { detail: meta }));
+    onMeetingsMetaChange?.(meta);
+  }, [trashList.length, activeMeetings.length, viewMode, onMeetingsMetaChange]);
 
   const handleEditMeeting = useCallback((meeting) => {
     if (!meeting) return;
@@ -2468,17 +2498,17 @@ export default function MeetingsTab({
   return (
     <div className="w-full max-w-full overflow-x-clip space-y-2.5 sm:space-y-3 -mt-2 sm:-mt-3 md:-mt-4">
       {/* Header controls for Academic Year & Calendar (Zwijana karta na mobile, stała na desktopie) */}
-      <div className="bg-white/95 backdrop-blur-md rounded-2xl p-2.5 sm:p-3 md:p-3.5 border border-slate-200 shadow-xs space-y-2.5 relative z-10">
+      <div className="bg-white/95 backdrop-blur-md rounded-2xl py-2 px-3 md:p-3.5 border border-slate-200 shadow-xs relative z-10 space-y-2 md:space-y-2.5">
         {/* Pasek zwijany na mobile (< 768px) */}
         <div className="flex md:hidden items-center justify-between w-full">
           <button
             type="button"
             onClick={() => setIsMobileFiltersOpen(prev => !prev)}
-            className="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
+            className="flex items-center gap-2 text-left flex-1 min-w-0 cursor-pointer"
             aria-expanded={isMobileFiltersOpen}
           >
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <Calendar size={16} />
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Calendar size={14} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -2486,12 +2516,12 @@ export default function MeetingsTab({
                   Filtry i kalendarz ({activeMeetings.length} spotkań)
                 </span>
                 {isMobileFiltersOpen ? (
-                  <ChevronUp size={14} className="text-slate-500 shrink-0" />
+                  <ChevronUp size={13} className="text-slate-500 shrink-0" />
                 ) : (
-                  <ChevronDown size={14} className="text-slate-500 shrink-0" />
+                  <ChevronDown size={13} className="text-slate-500 shrink-0" />
                 )}
               </div>
-              <p className="text-[10px] text-slate-500 truncate">
+              <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
                 {academicYear === 'custom' ? 'Własny zakres dat' : `Rok ${academicYear}`} • {upcomingCount} nadchodzących
               </p>
             </div>
@@ -2506,7 +2536,7 @@ export default function MeetingsTab({
             }}
             disabled={loadingMeetings}
             title="Szybkie odświeżenie kalendarza"
-            className="p-2 rounded-xl text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer disabled:opacity-50 shrink-0 border border-slate-200/80 ml-2"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer disabled:opacity-50 shrink-0 border border-slate-200/80 ml-2"
           >
             <RefreshCw size={13} className={loadingMeetings ? 'animate-spin' : ''} />
           </button>
@@ -2624,8 +2654,8 @@ export default function MeetingsTab({
           }}
           className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'hidden lg:block' : 'block'} w-full shrink-0 space-y-2.5 pr-1.5 scrollbar-thin scrollbar-thumb-indigo-200`}
         >
-          {/* Header with View Switcher (Active vs Trash) */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
+          {/* Header with View Switcher (Active vs Trash) - ukryty na mobile (< md), widoczny na desktopie */}
+          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
             <button
               type="button"
               onClick={() => setViewMode('active')}
@@ -2653,15 +2683,32 @@ export default function MeetingsTab({
             </button>
           </div>
 
-          {/* ➕ Dodaj spotkanie button */}
+          {/* ➕ Dodaj spotkanie button - ukryty na mobile (< md), widoczny na desktopie */}
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 text-white text-xs font-semibold hover:from-indigo-700 hover:to-indigo-800 shadow-xs transition-all cursor-pointer"
+            className="hidden md:inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 text-white text-xs font-semibold hover:from-indigo-700 hover:to-indigo-800 shadow-xs transition-all cursor-pointer"
           >
             <Plus size={13} />
             <span>Dodaj spotkanie</span>
           </button>
+
+          {/* Informacja o aktywnym widoku kosza na mobile */}
+          {viewMode === 'trash' && (
+            <div className="flex md:hidden items-center justify-between p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs shadow-2xs">
+              <span className="flex items-center gap-1.5 font-bold">
+                <Trash2 size={13} className="text-rose-600" />
+                Kosz spotkań ({trashList.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewMode('active')}
+                className="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-[11px] font-bold text-rose-800 hover:bg-rose-50 cursor-pointer shadow-2xs"
+              >
+                Wróć do aktywnych
+              </button>
+            </div>
+          )}
 
           {/* Scrollable Meeting Cards List */}
           <div className="space-y-2 max-h-[calc(100vh-210px)] md:max-h-[calc(100dvh-190px)] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-indigo-200">

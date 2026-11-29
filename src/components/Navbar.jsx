@@ -37,6 +37,7 @@ export default function Navbar({
   settingsToolsSubTab = 'settings',
   setSettingsToolsSubTab = () => {},
   membersMetrics = null,
+  meetingsCount = null,
 }) {
   const { theme } = useOrg();
 
@@ -76,23 +77,37 @@ export default function Navbar({
           {MAIN_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = isMainTabActive(tab);
+            const isMeetingsTab = tab.id === 'meetings';
+            const showMeetingsBadge = isMeetingsTab && meetingsCount !== undefined && meetingsCount !== null;
+
             return (
               <button
                 key={tab.id}
                 onClick={() => handleMainTabClick(tab.id)}
-                className={`group flex items-center justify-center gap-2 text-xs md:text-sm px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-xl transition-colors duration-150 whitespace-nowrap cursor-pointer font-semibold flex-1 sm:flex-initial shrink-0 sm:shrink ${
+                className={`group flex items-center justify-center gap-1.5 sm:gap-2 text-xs md:text-sm px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl transition-colors duration-150 whitespace-nowrap cursor-pointer font-semibold flex-1 sm:flex-initial shrink-0 sm:shrink ${
                   isActive
                     ? `bg-white text-purple-950 shadow-sm border ${theme?.navActiveTabBorder || 'border-purple-300 ring-1 ring-purple-200/50'}`
                     : 'text-slate-700 hover:text-slate-950 hover:bg-slate-300/70'
                 }`}
                 title={tab.label}
               >
-                <Icon
-                  size={18}
-                  className={`transition-colors shrink-0 w-4 h-4 sm:w-4 sm:h-4 ${
-                    isActive ? (theme?.navActiveTabIcon || 'text-purple-600') : 'text-slate-600 group-hover:text-slate-900'
-                  }`}
-                />
+                <div className="flex items-center gap-1 shrink-0">
+                  <Icon
+                    size={18}
+                    className={`transition-colors shrink-0 w-4 h-4 sm:w-4 sm:h-4 ${
+                      isActive ? (theme?.navActiveTabIcon || 'text-purple-600') : 'text-slate-600 group-hover:text-slate-900'
+                    }`}
+                  />
+                  {showMeetingsBadge && (
+                    <span className={`text-[10px] sm:text-[11px] font-bold font-mono px-1.5 py-0.2 rounded-full leading-none transition-colors ${
+                      isActive
+                        ? 'bg-purple-100 text-purple-800'
+                        : 'bg-slate-300/80 text-slate-700 group-hover:bg-slate-300'
+                    }`}>
+                      {meetingsCount}
+                    </span>
+                  )}
+                </div>
                 <span className="hidden sm:inline">
                   {tab.label}
                 </span>
