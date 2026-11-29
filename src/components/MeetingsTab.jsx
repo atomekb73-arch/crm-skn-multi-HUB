@@ -1540,11 +1540,10 @@ export default function MeetingsTab({
       loadMeetingAttendance(m);
     });
 
-    // 3. Natychmiastowe otwarcie modala obecności na mobile (< 1024px) lub przy jawnym wywołaniu
-    const isMobileWidth = typeof window !== 'undefined' && window.innerWidth < 1024;
-    if (forceOpenModal || isMobileWidth) {
+    // 3. Przełączenie widoku na szczegóły spotkania na mobile (< 1024px)
+    setMobileActiveView('details');
+    if (forceOpenModal) {
       setIsMobileAttendanceModalOpen(true);
-      setMobileActiveView('details');
     }
   }, [loadMeetingAttendance]);
 
@@ -2479,7 +2478,7 @@ export default function MeetingsTab({
             flexShrink: 0,
             overflowY: 'auto',
           }}
-          className="w-full shrink-0 space-y-2.5 pr-1.5 scrollbar-thin scrollbar-thumb-indigo-200"
+          className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'hidden lg:block' : 'block'} w-full shrink-0 space-y-2.5 pr-1.5 scrollbar-thin scrollbar-thumb-indigo-200`}
         >
           {/* Header with View Switcher (Active vs Trash) */}
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
@@ -2641,7 +2640,7 @@ export default function MeetingsTab({
         </div>
 
         {/* ── Main Content Area: Middle Column + Right Column ── */}
-        <div className="flex-1 min-w-0 w-full flex flex-col xl:flex-row gap-4 items-start pl-0 lg:pl-3 pt-4 lg:pt-0">
+        <div className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 w-full flex-col xl:flex-row gap-4 items-start pl-0 lg:pl-3 pt-2 lg:pt-0`}>
           {/* ── Middle Column: Main Details & Editing Panel (flex-1) ── */}
           <div className="flex-1 min-w-0 w-full space-y-4">
           {!selectedMeeting ? (
@@ -2652,17 +2651,16 @@ export default function MeetingsTab({
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 md:p-5 space-y-4 shadow-sm">
               {/* Mobile Back / Open Attendance Toolbar */}
-              <div className="lg:hidden flex items-center justify-between gap-2 p-2 bg-indigo-50/80 border border-indigo-200 rounded-xl">
+              <div className="lg:hidden flex items-center justify-between gap-2 p-2 bg-indigo-50/90 border border-indigo-200 rounded-xl mb-1 sticky top-14 z-20 backdrop-blur-md shadow-2xs">
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedMeeting(null);
                     setMobileActiveView('list');
                   }}
-                  className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 shadow-2xs cursor-pointer active:scale-95 transition"
+                  className="flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 px-3 py-1.5 rounded-lg bg-white border border-indigo-200 shadow-2xs cursor-pointer active:scale-95 transition"
                 >
                   <ArrowLeft size={13} />
-                  <span>Wróć do listy spotkań</span>
+                  <span>← Wróć do listy spotkań</span>
                 </button>
                 <button
                   type="button"
@@ -2670,108 +2668,133 @@ export default function MeetingsTab({
                   className="flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg shadow-2xs cursor-pointer active:scale-95 transition"
                 >
                   <Users size={13} />
-                  <span>Lista obecności ({approvedParticipantsCount})</span>
+                  <span>Weryfikacja obecności ({approvedParticipantsCount})</span>
                 </button>
               </div>
 
-              {/* Selected Meeting Banner with Inline Code Edit */}
-              <div className={`flex items-center justify-between rounded-xl px-4 py-3 border ${
+              {/* Selected Meeting Banner: 2-wierszowy nagłówek na mobile, koniec z ucinaniem tytułu */}
+              <div className={`rounded-2xl p-3 sm:px-4 sm:py-3.5 border flex flex-col gap-2.5 ${
                 currentSelectedMeeting.isUpcoming
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                   : 'bg-indigo-50 border-indigo-200 text-indigo-900'
               }`}>
-                <div className="flex items-center gap-2.5 text-sm font-bold min-w-0 flex-1">
-                  {isEditingCode ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <input
-                        type="text"
-                        value={editedCodeValue}
-                        onChange={(e) => setEditedCodeValue(e.target.value.toUpperCase())}
-                        className="w-20 px-2 py-0.5 text-xs font-mono font-bold bg-white text-slate-900 border border-indigo-400 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                        placeholder="np. M07"
-                        autoFocus
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleSaveEditedCode();
-                          if (e.key === 'Escape') setIsEditingCode(false);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveEditedCode}
-                        className="p-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition cursor-pointer"
-                        title="Zapisz nowy kod"
-                      >
-                        <Check size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingCode(false)}
-                        className="p-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded transition cursor-pointer"
-                        title="Anuluj"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className={`px-2 py-0.5 rounded text-xs border font-mono font-bold ${
-                        currentSelectedMeeting.isUpcoming
-                          ? 'bg-emerald-200 border-emerald-300 text-emerald-900'
-                          : 'bg-indigo-200 border-indigo-300 text-indigo-900'
-                      }`}>
-                        {(() => {
-                          const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
-                          const clean = raw
-                            .replace(/\b20\d\d\/20\d\d\b/g, '')
-                            .replace(/\b20\d\d\/\d\d\b/g, '')
-                            .replace(/\b\d\d\/\d\d\b/g, '')
-                            .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
-                            .trim() || raw.trim();
-                          return clean;
-                        })()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
-                          const clean = raw
-                            .replace(/\b20\d\d\/20\d\d\b/g, '')
-                            .replace(/\b20\d\d\/\d\d\b/g, '')
-                            .replace(/\b\d\d\/\d\d\b/g, '')
-                            .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
-                            .trim() || raw.trim();
-                          setEditedCodeValue(clean);
-                          setIsEditingCode(true);
-                        }}
-                        className="p-1 text-slate-400 hover:text-indigo-600 transition cursor-pointer rounded"
-                        title="✏️ Zmień kod spotkania (np. na M07)"
-                      >
-                        <Edit3 size={12} />
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-                    <span className="truncate font-semibold">{currentSelectedMeeting.title}</span>
-                    {(currentSelectedMeeting.isSharedEvent || (currentSelectedMeeting.leadOrgId && currentSelectedMeeting.leadOrgId !== currentOrg?.id)) && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                        (Wydarzenie współdzielone • organizator: {currentSelectedMeeting.leadOrgName || 'Koło Wiodące'})
-                      </span>
+                {/* Wiersz 1: ID Badge + Data/Godzina po lewej, Ikonki akcji po prawej */}
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    {/* ID Badge with inline edit */}
+                    {isEditingCode ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="text"
+                          value={editedCodeValue}
+                          onChange={(e) => setEditedCodeValue(e.target.value.toUpperCase())}
+                          className="w-20 px-2 py-0.5 text-xs font-mono font-bold bg-white text-slate-900 border border-indigo-400 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                          placeholder="np. M07"
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveEditedCode();
+                            if (e.key === 'Escape') setIsEditingCode(false);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveEditedCode}
+                          className="p-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition cursor-pointer"
+                          title="Zapisz nowy kod"
+                        >
+                          <Check size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingCode(false)}
+                          className="p-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded transition cursor-pointer"
+                          title="Anuluj"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className={`px-2 py-0.5 rounded-lg text-xs border font-mono font-bold ${
+                          currentSelectedMeeting.isUpcoming
+                            ? 'bg-emerald-200 border-emerald-300 text-emerald-900'
+                            : 'bg-indigo-200 border-indigo-300 text-indigo-900'
+                        }`}>
+                          {(() => {
+                            const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
+                            const clean = raw
+                              .replace(/\b20\d\d\/20\d\d\b/g, '')
+                              .replace(/\b20\d\d\/\d\d\b/g, '')
+                              .replace(/\b\d\d\/\d\d\b/g, '')
+                              .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
+                              .trim() || raw.trim();
+                            return clean;
+                          })()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const raw = String(currentSelectedMeeting.code || currentSelectedMeeting.id || 'M01').replace(/[\[\]]/g, '');
+                            const clean = raw
+                              .replace(/\b20\d\d\/20\d\d\b/g, '')
+                              .replace(/\b20\d\d\/\d\d\b/g, '')
+                              .replace(/\b\d\d\/\d\d\b/g, '')
+                              .replace(/^[\s•\-\/]+|[\s•\-\/]+$/g, '')
+                              .trim() || raw.trim();
+                            setEditedCodeValue(clean);
+                            setIsEditingCode(true);
+                          }}
+                          className="p-1 text-slate-400 hover:text-indigo-600 transition cursor-pointer rounded"
+                          title="✏️ Zmień kod spotkania"
+                        >
+                          <Edit3 size={12} />
+                        </button>
+                      </div>
                     )}
+
+                    {/* Sformatowana polska data i godziny */}
+                    <span className="text-xs font-mono font-semibold text-slate-700 shrink-0">
+                      {currentSelectedMeeting.formattedDate || currentSelectedMeeting.date}
+                    </span>
+                  </div>
+
+                  {/* Kompaktowe ikonki edycji i usunięcia */}
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleEditMeeting(currentSelectedMeeting || selectedMeeting)}
-                      className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-white/60 transition cursor-pointer rounded-lg shrink-0"
+                      className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-white/70 transition cursor-pointer rounded-lg border border-slate-200/60 sm:border-0"
                       title="Edytuj dane spotkania"
                     >
                       <Edit3 size={14} />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeetingToTrash(currentSelectedMeeting)}
+                      className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-100/70 transition cursor-pointer rounded-lg border border-rose-200/60 sm:border-0"
+                      title="Przenieś to spotkanie do Kosza"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
-                <span className="text-xs font-mono font-medium shrink-0 ml-2">{currentSelectedMeeting.formattedDate || currentSelectedMeeting.date}</span>
+
+                {/* Wiersz 2: Pełny tytuł spotkania na 100% szerokości ekranu, bez ucinania truncate */}
+                <div className="w-full">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug break-words">
+                    {currentSelectedMeeting.title}
+                  </h3>
+                  {(currentSelectedMeeting.isSharedEvent || (currentSelectedMeeting.leadOrgId && currentSelectedMeeting.leadOrgId !== currentOrg?.id)) && (
+                    <div className="mt-1">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-indigo-100/80 text-indigo-800 border border-indigo-200/80">
+                        Wydarzenie współdzielone • organizator: {currentSelectedMeeting.leadOrgName || 'Koło Wiodące'}
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* ── Action Buttons: Protocol Minutes & Trash ── */}
+              {/* ── Action Buttons: Protocol Minutes ── */}
               <div className="flex items-center gap-2 my-2.5">
                 <button
                   type="button"
@@ -2780,16 +2803,6 @@ export default function MeetingsTab({
                 >
                   <FileText className="w-5 h-5 shrink-0" size={20} />
                   <span>Utwórz Notatkę / Protokół ze spotkania</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setMeetingToTrash(currentSelectedMeeting)}
-                  className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer shrink-0"
-                  title="Przenieś to spotkanie do Kosza (Soft Delete)"
-                >
-                  <Trash2 size={14} className="text-rose-600" />
-                  <span className="hidden sm:inline">Kosz</span>
                 </button>
               </div>
 
@@ -2895,7 +2908,7 @@ export default function MeetingsTab({
                   </div>
 
                 {/* ── Manual Toggle: Wliczaj do ogólnej frekwencji i certyfikatów ── */}
-                <div className="pt-2.5 mt-1 border-t border-slate-200/80 flex items-center justify-between gap-3">
+                <div className="pt-2.5 mt-1 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <label htmlFor="toggle-denominator-check" className="flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-slate-700 hover:text-slate-900">
                     <input
                       id="toggle-denominator-check"
@@ -2907,7 +2920,7 @@ export default function MeetingsTab({
                     />
                     <span>Wliczaj do ogólnej frekwencji i certyfikatów (mianownik → % obecności)</span>
                   </label>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap self-start sm:self-auto shrink-0 ${
                     isMeetingEligibleForDenominator(currentSelectedMeeting || selectedMeeting, customTypes)
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-slate-100 text-slate-500 border-slate-200'

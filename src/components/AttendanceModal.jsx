@@ -536,6 +536,7 @@ export default function AttendanceModal({
   const { supervisors, weights } = useSettings();
   const { currentOrg, getStorageKey } = useOrg();
   const [localThreshold, setLocalThreshold] = useState(minDurationThreshold);
+  const [isMobileThresholdOpen, setIsMobileThresholdOpen] = useState(false);
   const [aliasesMap, setAliasesMap] = useState(() => getAliasesFromStorage());
   const [linkingParticipantId, setLinkingParticipantId] = useState(null);
   const [linkTab, setLinkTab] = useState('search'); // 'search' | 'manual'
@@ -1339,6 +1340,7 @@ export default function AttendanceModal({
     setAddSelectedMember(null);
     setAddDuration('60');
     setAddRole('guest');
+    showToast(`Dopisano: ${displayName}`, 'success');
   };
 
   // Helper to determine if participant is a Faculty Supervisor
@@ -1627,11 +1629,10 @@ export default function AttendanceModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200 print:hidden">
       <div
-        className="bg-white rounded-none md:rounded-3xl shadow-2xl border-0 md:border md:border-slate-100 w-full md:w-[95vw] lg:w-[85vw] max-w-[1680px] lg:min-w-[80vw] h-[100dvh] max-h-[100dvh] md:h-[92vh] md:max-h-[92vh] flex flex-col overflow-y-auto md:overflow-hidden overscroll-contain animate-in zoom-in-95 duration-150 relative"
-        style={{ WebkitOverflowScrolling: 'touch' }}
+        className="bg-white rounded-none md:rounded-3xl shadow-2xl border-0 md:border md:border-slate-100 w-full md:w-[95vw] lg:w-[85vw] max-w-[1680px] lg:min-w-[80vw] h-[100dvh] max-h-[100dvh] md:h-[92vh] md:max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 relative"
       >
         
-        {/* ── Modal Header (Mobile < md: kompaktowy 4-wierszowy z X w prawym górnym rogu) ── */}
+        {/* ── Modal Header (Mobile < md: kompaktowy z przypiętym X i zwijanym progiem) ── */}
         <div className="md:hidden px-3 py-2.5 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-indigo-50/20 to-white space-y-2 shrink-0">
           {/* Wiersz 1: Badge + pigułka po lewej, przycisk X zawsze w prawym górnym rogu */}
           <div className="flex items-center justify-between gap-2">
@@ -1655,7 +1656,7 @@ export default function AttendanceModal({
 
           {/* Wiersz 2: Tytuł na pełną szerokość + zwarta linia daty i opiekuna */}
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-slate-900 leading-snug" title={String(meeting?.title || '')}>
+            <h2 className="text-sm font-semibold text-slate-900 leading-snug break-words" title={String(meeting?.title || '')}>
               {String(meeting?.title || '')}
             </h2>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] text-slate-500">
@@ -1672,18 +1673,18 @@ export default function AttendanceModal({
             </div>
           </div>
 
-          {/* Wiersz 3: Dwa równe przyciski akcji na pełną szerokość */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* Wiersz 3: Przyciski akcji oraz zwijana pigułka progu czasowego */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 setIsPasteDrawerOpen(prev => !prev);
                 if (isAddFormOpen) setIsAddFormOpen(false);
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shadow-xs cursor-pointer min-w-0"
             >
-              <ClipboardList size={14} strokeWidth={2.2} />
-              <span>Wklej z Meet</span>
+              <ClipboardList size={14} strokeWidth={2.2} className="shrink-0" />
+              <span className="truncate">Wklej z Meet</span>
             </button>
 
             <button
@@ -1692,36 +1693,55 @@ export default function AttendanceModal({
                 setIsAddFormOpen(prev => !prev);
                 if (isPasteDrawerOpen) setIsPasteDrawerOpen(false);
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition shadow-xs cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition shadow-xs cursor-pointer min-w-0"
             >
-              <UserPlus size={14} strokeWidth={2.2} />
-              <span>Dodaj osobę</span>
+              <UserPlus size={14} strokeWidth={2.2} className="shrink-0" />
+              <span className="truncate">Dodaj osobę</span>
+            </button>
+
+            {/* Zwijana pigułka progu czasowego na mobile */}
+            <button
+              type="button"
+              onClick={() => setIsMobileThresholdOpen(prev => !prev)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer select-none ${
+                isMobileThresholdOpen
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700 shadow-2xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+              title="Zmień próg zaliczenia obecności"
+              aria-expanded={isMobileThresholdOpen}
+            >
+              <Timer size={13} className="text-indigo-600 shrink-0" />
+              <span>{localThreshold}m</span>
+              <ChevronDown size={12} className={`text-slate-400 transition-transform ${isMobileThresholdOpen ? 'rotate-180' : ''}`} />
             </button>
           </div>
 
-          {/* Wiersz 4: Pasek progu w jednej zwartej linii */}
-          <div className="flex items-center justify-between gap-1 bg-white px-2.5 py-1.5 rounded-xl border border-indigo-100 shadow-2xs text-xs">
-            <div className="flex items-center gap-1 shrink-0">
-              <Timer size={13} className="text-indigo-600 shrink-0" />
-              <span className="text-[11px] font-semibold text-slate-600">Próg:</span>
+          {/* Rozwijany selektor minut progu czasowego na mobile */}
+          {isMobileThresholdOpen && (
+            <div className="flex items-center justify-between gap-1 bg-white p-2 rounded-xl border border-indigo-200 shadow-xs text-xs animate-in fade-in duration-150">
+              <span className="text-[11px] font-bold text-slate-600 shrink-0 px-1">Próg zaliczenia:</span>
+              <div className="flex items-center gap-1 flex-wrap justify-end">
+                {[10, 15, 20, 30, 45, 60].map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      handleLocalThresholdChange(m);
+                      setIsMobileThresholdOpen(false);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                      localThreshold === m
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex items-center gap-1 flex-wrap justify-end">
-              {[10, 15, 20, 30, 45, 60].map(m => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => handleLocalThresholdChange(m)}
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
-                    localThreshold === m
-                      ? 'bg-indigo-600 text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {m}m
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* ── Modal Header (Tablet & Desktop >= md: bez zmian) ─────────────── */}
@@ -2205,7 +2225,7 @@ export default function AttendanceModal({
         </div>
 
         {/* ── Scrollable Participants Table Area ───────────────────────────── */}
-        <div className="md:flex-1 md:min-h-0 md:overflow-y-auto scrollbar-thin scrollbar-thumb-indigo-200 p-2.5 sm:p-4 md:p-6 pb-6 md:pb-32">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-indigo-200 p-2.5 sm:p-4 md:p-6 pb-6 md:pb-32">
           {sortedAndFilteredParticipants.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 py-12">
               <Users size={40} className="text-slate-300 mb-2" />
@@ -2811,16 +2831,23 @@ export default function AttendanceModal({
             <span className="truncate">{saveError}</span>
           </div>
         )}
-        <div className="sticky bottom-0 z-30 md:static px-3 py-2.5 md:px-6 md:py-4 border-t border-slate-200 md:border-slate-100 bg-slate-50/95 backdrop-blur-xs flex flex-col sm:flex-row items-center justify-between gap-2 md:gap-3 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:shadow-none">
-          <div className="text-xs text-slate-500">
+        <div className="sticky bottom-0 z-30 md:static px-3 py-2 sm:px-6 sm:py-3.5 border-t border-slate-200 md:border-slate-100 bg-slate-50/95 backdrop-blur-xs flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:shadow-none">
+          {/* Mobile podsumowanie do zapisu (1 krótka linijka) */}
+          <div className="sm:hidden text-xs text-slate-600 font-medium truncate w-full text-center">
+            Do zapisu: <strong className="text-emerald-700 font-bold">{countApprovedTotal} os.</strong> ({countApprovedMembers} czł., {countSupervisors} op.{countGuests > 0 ? `, ${countGuests} gości` : ''})
+          </div>
+
+          {/* Desktop podsumowanie do zapisu */}
+          <div className="hidden sm:block text-xs text-slate-500">
             Podsumowanie do zapisu: <strong className="text-emerald-700 font-bold">{countApprovedTotal}</strong> zaliczonych obecności (w tym {countApprovedMembers} członków koła, {countSupervisors} opiekunów{countGuests > 0 ? `, ${countGuests} gości` : ''}).
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+          {/* Przyciski: Na mobile obok siebie w 1 rzędzie (grid-cols-2), na desktopie flex-row */}
+          <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={onClose}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer min-h-[38px] sm:min-h-0 text-center"
+              className="w-full sm:w-auto h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition cursor-pointer flex items-center justify-center text-center"
             >
               Anuluj
             </button>
@@ -2829,11 +2856,11 @@ export default function AttendanceModal({
               type="button"
               onClick={handleSaveAndApply}
               disabled={isSaving}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold transition shadow-md cursor-pointer min-h-[38px] sm:min-h-0"
+              className="w-full sm:w-auto h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold transition shadow-md cursor-pointer text-center"
             >
               {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               {isSaving ? (
-                <span>Zapisywanie w Supabase...</span>
+                <span>Zapisywanie...</span>
               ) : (
                 <>
                   <span className="sm:hidden">Zapisz ({countApprovedTotal})</span>
