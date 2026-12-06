@@ -5012,9 +5012,14 @@ export default function MeetingsTab({
 
       {/* ── Printable Meeting Minutes Protocol (A4) ── */}
       {isPrintingProtocol && currentSelectedMeeting && createPortal(
-        <div id="protocol-print-container" className="hidden print:block bg-white p-0 m-0">
+        <div id="protocol-print-container" className="protocol-print-container hidden print:block bg-white p-0 m-0">
           <style>{`
+            @page {
+              size: A4 portrait;
+              margin: 15mm 15mm 15mm 15mm;
+            }
             @media print {
+              html,
               body.printing-meeting-protocol {
                 background: #ffffff !important;
                 color: #000000 !important;
@@ -5027,27 +5032,29 @@ export default function MeetingsTab({
               body.printing-meeting-protocol > *:not(#protocol-print-container) {
                 display: none !important;
               }
-              body.printing-meeting-protocol #protocol-print-container {
+              body.printing-meeting-protocol #protocol-print-container,
+              body.printing-meeting-protocol .protocol-print-container {
                 display: block !important;
                 position: static !important;
                 width: 100% !important;
-                max-width: 210mm !important;
+                max-width: none !important;
                 min-height: auto !important;
                 height: auto !important;
-                margin: 0 auto !important;
+                margin: 0 !important;
                 padding: 0 !important;
                 background: #ffffff !important;
+                box-shadow: none !important;
                 overflow: visible !important;
                 z-index: auto !important;
               }
               body.printing-meeting-protocol #skn-a4-print-area {
                 display: block !important;
                 position: static !important;
-                width: 210mm !important;
-                max-width: 210mm !important;
+                width: 100% !important;
+                max-width: none !important;
                 min-height: auto !important;
                 height: auto !important;
-                margin: 0 auto !important;
+                margin: 0 !important;
                 padding: 0 !important;
                 border: none !important;
                 box-shadow: none !important;
@@ -5056,25 +5063,41 @@ export default function MeetingsTab({
               }
               body.printing-meeting-protocol #skn-a4-print-area > div:first-child {
                 display: block !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                width: 100% !important;
               }
               body.printing-meeting-protocol .print-document,
               body.printing-meeting-protocol .protocol-main-page {
                 display: block !important;
                 width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
                 overflow: visible !important;
               }
+              body.printing-meeting-protocol h1,
+              body.printing-meeting-protocol h2,
+              body.printing-meeting-protocol h3,
+              body.printing-meeting-protocol .protocol-section-header,
               body.printing-meeting-protocol .protocol-metadata-table,
-              body.printing-meeting-protocol .protocol-section-block,
               body.printing-meeting-protocol .signatures-block,
               body.printing-meeting-protocol .document-standard-header {
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
               }
-              body.printing-meeting-protocol .protocol-appendix-page {
+              body.printing-meeting-protocol .protocol-section-header {
+                break-after: avoid !important;
+                page-break-after: avoid !important;
+              }
+              body.printing-meeting-protocol .protocol-appendix-page,
+              body.printing-meeting-protocol .attachment-page {
                 display: block !important;
                 width: 100% !important;
                 break-before: page !important;
                 page-break-before: always !important;
+                padding-top: 0 !important;
+                padding-left: 0 !important;
+                padding-right: 0 !important;
                 overflow: visible !important;
               }
             }

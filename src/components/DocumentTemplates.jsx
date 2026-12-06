@@ -2774,7 +2774,7 @@ export function OfficialMeetingMinutesTemplate({
     <div id="printable-protocol-document" className="print-document w-full flex-1 flex flex-col justify-between bg-white text-slate-900 font-sans text-xs leading-relaxed select-text relative">
       
       {/* SEKCJA 1: STRONA PROTOKOŁU (Karta Merytoryczna) */}
-      <section className="protocol-main-page flex-1 w-full relative flex flex-col justify-between break-after-page print:p-0">
+      <section className="protocol-main-page flex-1 w-full relative flex flex-col justify-between print:p-0">
         <div>
           {/* Nagłówek Uczelni i Koła */}
           <DocumentStandardHeader
@@ -2844,13 +2844,10 @@ export function OfficialMeetingMinutesTemplate({
           </div>
 
           {/* Section 1: Porządek Obrad */}
-          <div
-            className="protocol-section-block mb-5 space-y-1.5"
-            style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
-          >
+          <div className="protocol-section-block mb-5 space-y-1.5">
             <h3
-              className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
-              style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              className="protocol-section-header text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
+              style={{ breakInside: 'avoid', pageBreakInside: 'avoid', breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
             >
               1. Cel spotkania i porządek obrad
             </h3>
@@ -2860,13 +2857,10 @@ export function OfficialMeetingMinutesTemplate({
           </div>
 
           {/* Section 2: Przebieg Spotkania */}
-          <div
-            className="protocol-section-block mb-5 space-y-1.5"
-            style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
-          >
+          <div className="protocol-section-block mb-5 space-y-1.5">
             <h3
-              className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
-              style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              className="protocol-section-header text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
+              style={{ breakInside: 'avoid', pageBreakInside: 'avoid', breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
             >
               2. Przebieg posiedzenia, streszczenie prelekcji i dyskusja
             </h3>
@@ -2876,13 +2870,10 @@ export function OfficialMeetingMinutesTemplate({
           </div>
 
           {/* Section 3: Ustalenia i Wnioski */}
-          <div
-            className="protocol-section-block mb-6 space-y-1.5"
-            style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
-          >
+          <div className="protocol-section-block mb-6 space-y-1.5">
             <h3
-              className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
-              style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
+              className="protocol-section-header text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-1"
+              style={{ breakInside: 'avoid', pageBreakInside: 'avoid', breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
             >
               3. Ustalenia końcowe, zadania i wnioski
             </h3>
@@ -2930,7 +2921,7 @@ export function OfficialMeetingMinutesTemplate({
       {/* SEKCJA 2: ZAŁĄCZNIK - LISTA OBECNOŚCI (Startuje na czystej stronie) */}
       {shouldShowAppendix && attendanceList.length > 0 && (
         <section
-          className="protocol-appendix-page min-h-[297mm] p-8 sm:p-12 break-before-page print:p-0 print:min-h-0"
+          className="protocol-appendix-page attachment-page min-h-[297mm] p-8 sm:p-12 break-before-page print:p-0 print:min-h-0"
           style={{ breakBefore: 'page', pageBreakBefore: 'always' }}
         >
           {/* Zwięzły nagłówek załącznika (jedno-linijkowy) */}

@@ -70,7 +70,7 @@ export function OfficialWskzDocumentSheet({
           width: '100%',
           boxSizing: 'border-box',
         }}
-        className={`w-full select-text ${isMultiPage ? 'print:!py-0 print:!px-[15mm] print:!w-full print:!block' : 'flex-1'}`}
+        className={`w-full select-text ${isMultiPage ? 'print:!p-0 print:!w-full print:!block' : 'flex-1'}`}
       >
         {/* 1:1 Oficjalny Nagłówek Graficzny WSKZ (Logo + Cytat Marka Twaina) */}
         <div className="pb-3 select-none w-full">
