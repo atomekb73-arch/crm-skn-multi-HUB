@@ -26,7 +26,9 @@ export default function CalendarSelector({
       ? '05 🏷️ SKN Psychologii Zachowań Ryzykownych i Uzależnień'
       : currentOrg?.id === 'psychoonkologia'
         ? '07 🎗️ SKN Psychoonkologii'
-        : DEFAULT_CALENDAR_SUB_NAME
+        : currentOrg?.id === 'skn_dzieci_i_mlodziezy'
+          ? '15 ✨ SKN Psychologii Dzieci i Młodzieży'
+          : (regOrg?.shortName || regOrg?.name || DEFAULT_CALENDAR_SUB_NAME)
   );
 
   return (

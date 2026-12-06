@@ -307,8 +307,11 @@ export default function App() {
 
   // Synchronizacja wybranego podkalendarza przy przełączeniu organizacji
   useEffect(() => {
-    if (currentOrg?.subcalendarId) {
-      setSelectedSubcalendar(currentOrg.subcalendarId);
+    const cleanOrgId = (currentOrg?.id === 'skn-template' ? 'skn_seksuologii' : currentOrg?.id) || 'skn_seksuologii';
+    const wskzOrg = getWskzOrgById(cleanOrgId);
+    const nextSub = wskzOrg?.subcalendarId || currentOrg?.subcalendarId || DEFAULT_SUBCALENDAR_ID || '14518766';
+    if (nextSub) {
+      setSelectedSubcalendar(String(nextSub));
     }
   }, [currentOrg?.id, currentOrg?.subcalendarId]);
 
@@ -669,55 +672,62 @@ export default function App() {
         }
       });
 
-      // ── Wyszukaj wydarzenia współdzielone z innych aktywnych kół w CRM ──
+      // ── Wyszukaj wydarzenia współdzielone z innych aktywnych kół w CRM (równolegle) ──
       const ACTIVE_CRM_CLUB_IDS = ['skn_seksuologii', 'uzaleznienia', 'psychoonkologia', 'skn_dzieci_i_mlodziezy'];
       const otherActiveClubIds = ACTIVE_CRM_CLUB_IDS.filter(cid => cid !== targetOrgId && cid !== currentOrg.id);
 
-      for (const otherOrgId of otherActiveClubIds) {
-        try {
-          let otherCustoms = [];
+      const sharedResults = await Promise.all(
+        otherActiveClubIds.map(async (otherOrgId) => {
           try {
-            otherCustoms = await fetchCustomMeetingsFromSupabase(otherOrgId);
-          } catch {
-            otherCustoms = getCustomMeetings(otherOrgId);
-          }
-          let otherMetaMap = {};
-          if (typeof window !== 'undefined' && window.localStorage) {
-            const rawOtherMeta = localStorage.getItem(getOrgKey(otherOrgId, 'crm_meeting_metadata'));
-            if (rawOtherMeta) otherMetaMap = JSON.parse(rawOtherMeta);
-          }
-
-          otherCustoms.forEach(otherM => {
-            const mKey = otherM.id || otherM.code;
-            const meta = otherMetaMap[mKey] || (otherM.code ? otherMetaMap[otherM.code] : null) || {};
-            const coOrgs = Array.isArray(otherM.co_organizers)
-              ? otherM.co_organizers
-              : (Array.isArray(otherM.coOrganizers)
-                  ? otherM.coOrganizers
-                  : (Array.isArray(meta.co_organizers) ? meta.co_organizers : []));
-
-            if (coOrgs.includes(targetOrgId) || coOrgs.includes(currentOrg.id)) {
-              const leadOrgObj = getWskzOrgById(otherOrgId);
-              const leadOrgName = String(leadOrgObj?.displayName || leadOrgObj?.name || otherOrgId).replace(/^\d+\s+/, '').trim();
-              const sharedM = {
-                ...otherM,
-                isSharedEvent: true,
-                leadOrgId: otherOrgId,
-                leadOrgName,
-                co_organizers: coOrgs,
-                coOrganizers: coOrgs,
-                source_meeting_id: otherM.id || otherM.code,
-              };
-
-              if (!allMeetings.some(m => (m.id && sharedM.id && m.id === sharedM.id) || (m.code && sharedM.code && m.code === sharedM.code))) {
-                allMeetings.push(sharedM);
-              }
+            let otherCustoms = [];
+            try {
+              otherCustoms = await fetchCustomMeetingsFromSupabase(otherOrgId);
+            } catch {
+              otherCustoms = getCustomMeetings(otherOrgId);
             }
-          });
-        } catch (err) {
-          console.warn('[loadMeetings] Błąd wczytywania współdzielonych spotkań z koła', otherOrgId, err);
+            let otherMetaMap = {};
+            if (typeof window !== 'undefined' && window.localStorage) {
+              const rawOtherMeta = localStorage.getItem(getOrgKey(otherOrgId, 'crm_meeting_metadata'));
+              if (rawOtherMeta) otherMetaMap = JSON.parse(rawOtherMeta);
+            }
+
+            const matchedShared = [];
+            otherCustoms.forEach(otherM => {
+              const mKey = otherM.id || otherM.code;
+              const meta = otherMetaMap[mKey] || (otherM.code ? otherMetaMap[otherM.code] : null) || {};
+              const coOrgs = Array.isArray(otherM.co_organizers)
+                ? otherM.co_organizers
+                : (Array.isArray(otherM.coOrganizers)
+                    ? otherM.coOrganizers
+                    : (Array.isArray(meta.co_organizers) ? meta.co_organizers : []));
+
+              if (coOrgs.includes(targetOrgId) || coOrgs.includes(currentOrg.id)) {
+                const leadOrgObj = getWskzOrgById(otherOrgId);
+                const leadOrgName = String(leadOrgObj?.displayName || leadOrgObj?.name || otherOrgId).replace(/^\d+\s+/, '').trim();
+                matchedShared.push({
+                  ...otherM,
+                  isSharedEvent: true,
+                  leadOrgId: otherOrgId,
+                  leadOrgName,
+                  co_organizers: coOrgs,
+                  coOrganizers: coOrgs,
+                  source_meeting_id: otherM.id || otherM.code,
+                });
+              }
+            });
+            return matchedShared;
+          } catch (err) {
+            console.warn('[loadMeetings] Błąd wczytywania współdzielonych spotkań z koła', otherOrgId, err);
+            return [];
+          }
+        })
+      );
+
+      sharedResults.flat().forEach(sharedM => {
+        if (!allMeetings.some(m => (m.id && sharedM.id && m.id === sharedM.id) || (m.code && sharedM.code && m.code === sharedM.code))) {
+          allMeetings.push(sharedM);
         }
-      }
+      });
 
       // Odfiltruj Kosz i ignorowane spotkania (WYŁĄCZNIE po ID i kodzie, nigdy po samej dacie!)
       const finalMeetings = allMeetings
@@ -3343,22 +3353,42 @@ export default function App() {
     viewMode: 'active',
   }));
 
+  const handleMeetingsMetaChange = useCallback((meta) => {
+    if (!meta) return;
+    setMeetingsMobileMeta(prev => {
+      const nextTrash = meta.trashCount ?? prev.trashCount;
+      const nextActive = meta.activeCount ?? prev.activeCount;
+      const nextMode = meta.viewMode ?? prev.viewMode;
+      if (prev.trashCount === nextTrash && prev.activeCount === nextActive && prev.viewMode === nextMode) {
+        return prev;
+      }
+      return { ...prev, trashCount: nextTrash, activeCount: nextActive, viewMode: nextMode };
+    });
+  }, []);
+
   useEffect(() => {
     const handleMeta = (e) => {
       if (e.detail) {
-        setMeetingsMobileMeta(prev => ({ ...prev, ...e.detail }));
+        handleMeetingsMetaChange(e.detail);
       }
     };
     window.addEventListener('crm:meetings-meta-changed', handleMeta);
     return () => window.removeEventListener('crm:meetings-meta-changed', handleMeta);
-  }, []);
+  }, [handleMeetingsMetaChange]);
 
   useEffect(() => {
-    setMeetingsMobileMeta(prev => ({
-      ...prev,
-      trashCount: (getMeetingsTrash(currentOrg?.id || 'default') || []).length,
-      activeCount: (meetings || []).length,
-    }));
+    const nextTrash = (getMeetingsTrash(currentOrg?.id || 'default') || []).length;
+    const nextActive = (meetings || []).length;
+    setMeetingsMobileMeta(prev => {
+      if (prev.trashCount === nextTrash && prev.activeCount === nextActive) {
+        return prev;
+      }
+      return {
+        ...prev,
+        trashCount: nextTrash,
+        activeCount: nextActive,
+      };
+    });
   }, [currentOrg?.id, meetings]);
 
   const customMeetingTypes = useMemo(() => {
@@ -4128,7 +4158,7 @@ export default function App() {
                       customStartDate={customStartDate}
                       customEndDate={customEndDate}
                       onCustomDateChange={handleCustomDateChange}
-                      onMeetingsMetaChange={(meta) => setMeetingsMobileMeta(prev => ({ ...prev, ...meta }))}
+                      onMeetingsMetaChange={handleMeetingsMetaChange}
                       lastSync={lastSync}
                     />
                   );

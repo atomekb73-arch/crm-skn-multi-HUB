@@ -563,13 +563,15 @@ export default function MeetingsTab({
     const wskzOrg = getWskzOrgById(orgId);
     const canonicalSubId = wskzOrg?.subcalendarId ? String(wskzOrg.subcalendarId) : String(currentOrg?.subcalendarId || DEFAULT_CALENDAR_SUB_ID);
 
-    // Ścisła izolacja: odrzuć zdarzenia Teamup z innych podkalendarzy
+    // Ścisła izolacja: odrzuć zdarzenia Teamup z innych podkalendarzy (ale zachowaj wydarzenia współorganizowane z innych kół)
+    const effectiveSubId = String(selectedSubcalendar || canonicalSubId || '').trim();
     const strictlyFilteredProps = (meetings || []).filter(m => {
+      if (m.isSharedEvent) return true;
       const pSub = m.subcalendar_id ? String(m.subcalendar_id) : '';
       const allSubs = Array.isArray(m.subcalendar_ids) && m.subcalendar_ids.length > 0
         ? m.subcalendar_ids.map(String)
         : (pSub ? [pSub] : []);
-      if (allSubs.length > 0 && !allSubs.includes(String(canonicalSubId))) {
+      if (allSubs.length > 0 && effectiveSubId && !allSubs.includes(effectiveSubId)) {
         return false;
       }
       return true;
@@ -618,7 +620,7 @@ export default function MeetingsTab({
       }
       return m;
     });
-  }, [meetings, customMeetings, meetingOverrides, currentOrg?.id, currentOrg?.subcalendarId]);
+  }, [meetings, customMeetings, meetingOverrides, currentOrg?.id, currentOrg?.subcalendarId, selectedSubcalendar]);
 
   const trashKeySet = useMemo(() => {
     const s = new Set();
@@ -752,8 +754,13 @@ export default function MeetingsTab({
         };
         const prevSig = getSig(selectedMeeting);
         const nextSig = getSig(matchedActive);
-        if (syncChanged || prevSig !== nextSig || selectedMeeting !== matchedActive) {
+        const attendanceChanged = prevSig !== nextSig;
+
+        if (selectedMeeting !== matchedActive) {
           setSelectedMeeting(matchedActive);
+        }
+        // Przeładuj listę obecności WYŁĄCZNIE gdy dane obecności faktycznie się zmieniły lub wymuszono sync (i modal nie jest w trakcie edycji)
+        if ((syncChanged || attendanceChanged) && !isModalOpen) {
           loadMeetingAttendance(matchedActive);
         }
       }
@@ -761,7 +768,7 @@ export default function MeetingsTab({
       setSelectedMeeting(null);
       setActiveMeetingId(null);
     }
-  }, [activeMeetings, selectedMeeting, lastSync]);
+  }, [activeMeetings, selectedMeeting, lastSync, isModalOpen]);
 
   const handleOpenAddModal = () => {
     setMeetingToEdit(null);
@@ -806,6 +813,9 @@ export default function MeetingsTab({
     };
   }, [allEffectiveMeetings]);
 
+  const onMeetingsMetaChangeRef = useRef(onMeetingsMetaChange);
+  onMeetingsMetaChangeRef.current = onMeetingsMetaChange;
+
   // Synchronizacja liczników i trybu widoku z górnym paskiem mobilnym
   useEffect(() => {
     const meta = {
@@ -814,8 +824,8 @@ export default function MeetingsTab({
       viewMode,
     };
     window.dispatchEvent(new CustomEvent('crm:meetings-meta-changed', { detail: meta }));
-    onMeetingsMetaChange?.(meta);
-  }, [trashList.length, activeMeetings.length, viewMode, onMeetingsMetaChange]);
+    onMeetingsMetaChangeRef.current?.(meta);
+  }, [trashList.length, activeMeetings.length, viewMode]);
 
   const handleEditMeeting = useCallback((meeting) => {
     if (!meeting) return;
@@ -2738,16 +2748,10 @@ export default function MeetingsTab({
         className="flex flex-col lg:flex-row items-start w-full h-full overflow-hidden"
         style={{ display: 'flex', width: '100%', height: '100%', overflow: 'hidden' }}
       >
-        {/* ── Left Column: Resizable Navigation Sidebar (12.5vw - 25vw) ── */}
+        {/* ── Left Column: Resizable Navigation Sidebar (12.5vw - 25vw on lg+) ── */}
         <div
-          style={{
-            width: typeof window !== 'undefined' && window.innerWidth >= 1024 ? sidebarWidth : '100%',
-            minWidth: typeof window !== 'undefined' && window.innerWidth >= 1024 ? '12.5vw' : '100%',
-            maxWidth: typeof window !== 'undefined' && window.innerWidth >= 1024 ? '25vw' : '100%',
-            flexShrink: 0,
-            overflowY: 'auto',
-          }}
-          className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'hidden lg:block' : 'block'} w-full shrink-0 space-y-2.5 pr-1.5 scrollbar-thin scrollbar-thumb-indigo-200`}
+          style={{ '--sidebar-w': sidebarWidth }}
+          className={`${(mobileActiveView === 'details' && selectedMeeting) ? 'hidden lg:block' : 'block'} w-full lg:w-[var(--sidebar-w)] lg:min-w-[12.5vw] lg:max-w-[25vw] shrink-0 overflow-y-auto space-y-2.5 pr-1.5 scrollbar-thin scrollbar-thumb-indigo-200`}
         >
           {/* Header with View Switcher (Active vs Trash) - ukryty na mobile (< md), widoczny na desktopie */}
           <div className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
