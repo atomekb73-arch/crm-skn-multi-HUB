@@ -2321,7 +2321,13 @@ export default function MeetingsTab({
     if (!selectedMeeting) return;
     const cleanYear = String(academicYear || '2025/2026').replace(/[\[\]]/g, '');
     const cleanCode = String(selectedMeeting.code || selectedMeeting.id || 'M01').replace(/[\[\]]/g, '').trim();
-    const savedProtocol = getMeetingProtocol(currentOrg.id, cleanCode);
+    const meetKey = getNormalizedMeetingKey(selectedMeeting);
+    const remoteMeta =
+      (meetKey && meetingMetadataMap?.[meetKey]) ||
+      (selectedMeeting.id && meetingMetadataMap?.[selectedMeeting.id]) ||
+      (selectedMeeting.code && meetingMetadataMap?.[selectedMeeting.code]) ||
+      null;
+    const savedProtocol = remoteMeta?.custom_payload?.protocol || getMeetingProtocol(currentOrg.id, cleanCode);
     const defNumber = `PROT/${(currentOrg.shortName || currentOrg.name || 'SKN').toUpperCase().replace(/[^A-Z0-9]/g, '')}/${cleanCode}/${cleanYear.replace(/20/g, '')}`;
 
     const currentSaved = getSavedMeetingAttendance(selectedMeeting);
@@ -2458,12 +2464,64 @@ export default function MeetingsTab({
     setIsProtocolModalOpen(true);
   };
 
-  const handleSaveProtocol = () => {
+  const handleSaveProtocol = async () => {
     if (!selectedMeeting) return;
+    if (isViewer) {
+      showToast('Konto w trybie tylko do odczytu. Nie masz uprawnień do zapisu protokołu.');
+      return;
+    }
     const cleanCode = String(selectedMeeting.code || selectedMeeting.id || 'M01').replace(/[\[\]]/g, '').trim();
-    saveMeetingProtocol(currentOrg.id, cleanCode, protocolForm);
-    setProtocolSaveStatus('Zapisano notatkę w rejestrze spotkania!');
-    setTimeout(() => setProtocolSaveStatus(null), 3000);
+    const savedLocal = saveMeetingProtocol(currentOrg.id, cleanCode, protocolForm);
+    setProtocolSaveStatus('Zapisywanie notatki w bazie Supabase...');
+
+    try {
+      const activeOrgId = (currentOrg?.id === 'skn-template' ? 'skn_seksuologii' : currentOrg?.id) || 'skn_seksuologii';
+      const meetKey = getNormalizedMeetingKey(selectedMeeting);
+      if (meetKey) {
+        const currentMeta = (meetingMetadataMap && (meetingMetadataMap[meetKey] || meetingMetadataMap[selectedMeeting.id] || meetingMetadataMap[selectedMeeting.code])) || {};
+        const currentMeetingType =
+          (selectedMeeting?.id && customTypes?.[selectedMeeting.id]) ||
+          (selectedMeeting?.code && customTypes?.[selectedMeeting.code]) ||
+          currentMeta.meeting_type ||
+          selectedMeeting?.meetingType ||
+          selectedMeeting?.type ||
+          getMeetingType(selectedMeeting, customTypes) ||
+          'mandatory';
+
+        const savedMeta = await saveMeetingMetadataToSupabase({
+          organization_id: activeOrgId,
+          meeting_key: meetKey,
+          title: selectedMeeting?.title || currentMeta.title || '',
+          meeting_date: selectedMeeting?.date || currentMeta.meeting_date || null,
+          meeting_type: currentMeetingType,
+          total_participants: Number(currentMeta.total_participants || selectedMeeting?.totalParticipants || selectedMeeting?.attendanceCount || protocolForm.attendeesCount || 0),
+          co_organizers: currentMeta.co_organizers || selectedMeeting?.coOrganizers || [],
+          custom_payload: {
+            ...(currentMeta.custom_payload || {}),
+            ...(selectedMeeting?.isCustom ? { isCustom: true } : {}),
+            ...(selectedMeeting?.endDate ? { endDate: selectedMeeting.endDate } : {}),
+            ...(selectedMeeting?.daysCount ? { daysCount: selectedMeeting.daysCount } : {}),
+            ...(selectedMeeting?.eventMode ? { eventMode: selectedMeeting.eventMode } : {}),
+            protocol: savedLocal || { ...protocolForm, updatedAt: new Date().toISOString() },
+          },
+        });
+
+        if (savedMeta) {
+          setMeetingMetadataMap(prev => ({
+            ...prev,
+            [meetKey]: savedMeta,
+            ...(selectedMeeting?.code ? { [selectedMeeting.code]: savedMeta } : {}),
+            ...(selectedMeeting?.id ? { [selectedMeeting.id]: savedMeta } : {}),
+          }));
+        }
+      }
+      setProtocolSaveStatus('Zapisano notatkę w bazie Supabase i rejestrze spotkania!');
+      showToast('Zapisano protokół/notatkę w bazie Supabase.', 'success');
+    } catch (err) {
+      console.warn('[handleSaveProtocol] Błąd zapisu w Supabase, zachowano lokalnie:', err);
+      setProtocolSaveStatus('Zapisano lokalnie (błąd synchronizacji z Supabase — spróbuj ponownie).');
+    }
+    setTimeout(() => setProtocolSaveStatus(null), 3500);
   };
 
   const handleSaveProtocolToDocsRepo = () => {
@@ -4249,6 +4307,7 @@ export default function MeetingsTab({
       <Modal
         isOpen={isProtocolModalOpen && !!selectedMeeting}
         onClose={() => setIsProtocolModalOpen(false)}
+        closeOnBackdrop={false}
         maxWidth="max-w-4xl"
         height="h-[95dvh] sm:h-[88dvh]"
         header={

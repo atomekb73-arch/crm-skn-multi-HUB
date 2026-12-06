@@ -40,6 +40,7 @@ export default function Modal({
   ariaLabel,
 }) {
   const modalRef = useRef(null);
+  const backdropMouseDownRef = useRef(false);
 
   // Global Body Scroll Lock & ESC listener
   useEffect(() => {
@@ -68,9 +69,22 @@ export default function Modal({
 
   if (!isOpen || typeof document === 'undefined') return null;
 
+  const handleBackdropMouseDown = (e) => {
+    backdropMouseDownRef.current = e.target === e.currentTarget;
+  };
+
   const handleBackdropClick = (e) => {
-    if (closeOnBackdrop && e.target === e.currentTarget) {
+    const startedOnBackdrop = backdropMouseDownRef.current;
+    backdropMouseDownRef.current = false;
+    if (closeOnBackdrop && startedOnBackdrop && e.target === e.currentTarget) {
       onClose?.();
+    }
+  };
+
+  const handleContentKeyDown = (e) => {
+    // Ochrona polskich znaków diakrytycznych (AltGr = Ctrl+Alt na Windows) przed przechwyceniem przez zewnętrzne skróty
+    if (e.altKey && (e.ctrlKey || (typeof e.getModifierState === 'function' && e.getModifierState('AltGraph')))) {
+      e.stopPropagation();
     }
   };
 
@@ -97,6 +111,7 @@ export default function Modal({
   const modalDialog = (
     <div
       className={`fixed inset-0 ${zIndex} flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4 overflow-hidden animate-in fade-in duration-150 ${overlayClassName}`}
+      onMouseDown={handleBackdropMouseDown}
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
@@ -105,6 +120,7 @@ export default function Modal({
       <div
         ref={modalRef}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleContentKeyDown}
         className={`flex flex-col w-full ${maxWidth} ${height} bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl border border-slate-200/80 animate-in zoom-in-95 duration-150 ${containerClassName}`}
       >
         {/* â”€â”€ ZONE 1: HEADER (shrink-0) â”€â”€ */}
