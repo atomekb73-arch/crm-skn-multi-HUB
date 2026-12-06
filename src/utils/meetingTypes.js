@@ -795,16 +795,17 @@ export function calculateMemberStats(memberOrIndex, ewidencja = null, meetings =
     const mCode = String(m.code || m.id || '').trim();
     const sourceMeetId = String(m.source_meeting_id || m.sourceMeetingId || m.id || m.code || '').trim();
     const mCodeUpper = mCode.replace(/[\[\]]/g, '').trim().toUpperCase();
-    const mNumMatch = mCodeUpper.match(/M(\d+)/i);
+    const mIdUpper = m.id ? String(m.id).replace(/[\[\]]/g, '').trim().toUpperCase() : '';
+    const mNumMatch = mCodeUpper.match(/M-?(\d+)/i);
     const mNum = mNumMatch ? parseInt(mNumMatch[1], 10) : null;
 
     // a) Sprawdź w studentAttendance (ze scoped ewidencji)
     let isPresent = studentAttendance.some(e => {
       const eCode = String(e.kodSpotkania || e.meetingCode || '').replace(/[\[\]]/g, '').trim().toUpperCase();
-      const eNumMatch = eCode.match(/M(\d+)/i);
+      const eNumMatch = eCode.match(/M-?(\d+)/i);
       const eNum = eNumMatch ? parseInt(eNumMatch[1], 10) : null;
-      if (eCode === mCodeUpper) return true;
-      if (e.dataSpotkania && m.date && String(e.dataSpotkania).trim() === String(m.date).trim()) return true;
+      if (eCode && eCode === mCodeUpper) return true;
+      if (eCode && mIdUpper && eCode === mIdUpper) return true;
       if (mNum !== null && eNum !== null && mNum === eNum) {
         const eHas2526 = eCode.includes('25/26');
         const eHas2627 = eCode.includes('26/27');
@@ -812,6 +813,11 @@ export function calculateMemberStats(memberOrIndex, ewidencja = null, meetings =
         const mHas2627 = mCodeUpper.includes('26/27');
         if (eHas2526 && mHas2627) return false;
         if (eHas2627 && mHas2526) return false;
+        return true;
+      }
+      if (e.dataSpotkania && m.date && String(e.dataSpotkania).trim() === String(m.date).trim()) {
+        // Nie dopasowuj po samej dacie, jeśli oba wpisy mają różne, jawne kody spotkań Mxx
+        if (mNum !== null && eNum !== null && mNum !== eNum) return false;
         return true;
       }
       return false;
@@ -984,23 +990,28 @@ export function calculateMemberStats(memberOrIndex, ewidencja = null, meetings =
     }
 
     const mCodeUpper = mCode.replace(/[\[\]]/g, '').trim().toUpperCase();
-    const mNumMatch = mCodeUpper.match(/M(\d+)/i);
+    const mIdUpper = m.id ? String(m.id).replace(/[\[\]]/g, '').trim().toUpperCase() : '';
+    const mNumMatch = mCodeUpper.match(/M-?(\d+)/i);
     const mNum = mNumMatch ? parseInt(mNumMatch[1], 10) : null;
 
     let ewPts = 0;
     const matchedEw = studentAttendance.find(e => {
       if (!e || countedEwidencjaRefs.has(e)) return false;
       const eCode = String(e.kodSpotkania || e.meetingCode || '').replace(/[\[\]]/g, '').trim().toUpperCase();
-      const eNumMatch = eCode.match(/M(\d+)/i);
+      const eNumMatch = eCode.match(/M-?(\d+)/i);
       const eNum = eNumMatch ? parseInt(eNumMatch[1], 10) : null;
-      if (eCode === mCodeUpper) return true;
-      if (e.dataSpotkania && m.date && String(e.dataSpotkania).trim() === String(m.date).trim()) return true;
+      if (eCode && eCode === mCodeUpper) return true;
+      if (eCode && mIdUpper && eCode === mIdUpper) return true;
       if (mNum !== null && eNum !== null && mNum === eNum) {
         const eHas2526 = eCode.includes('25/26');
         const eHas2627 = eCode.includes('26/27');
         const mHas2526 = mCodeUpper.includes('25/26');
         const mHas2627 = mCodeUpper.includes('26/27');
         if ((eHas2526 && mHas2627) || (eHas2627 && mHas2526)) return false;
+        return true;
+      }
+      if (e.dataSpotkania && m.date && String(e.dataSpotkania).trim() === String(m.date).trim()) {
+        if (mNum !== null && eNum !== null && mNum !== eNum) return false;
         return true;
       }
       return false;
@@ -1058,11 +1069,16 @@ export function calculateMemberStats(memberOrIndex, ewidencja = null, meetings =
       }
     }
 
-    const awarded = Math.max(1, ewPts, localPts);
+    // Supabase SSOT ma bezwzględny priorytet nad lokalnym cache (localStorage służy wyłącznie jako fallback)
+    const awarded = matchedEw ? ewPts : Math.max(1, localPts);
     meetingPoints += awarded;
+    const memberPrefix = cleanIdxDigits || rawIdx;
     creditedEventKeys.add(dedupEventKey);
+    if (m.id) creditedEventKeys.add(`${memberPrefix}__${String(m.id).trim()}`);
+    if (m.code) creditedEventKeys.add(`${memberPrefix}__${String(m.code).trim()}`);
+    if (mCodeUpper) creditedEventKeys.add(`${memberPrefix}__${mCodeUpper}`);
     if (m.date && m.title) {
-      creditedEventKeys.add(`${cleanIdxDigits || rawIdx}__${m.date}__${String(m.title).trim().toLowerCase()}`);
+      creditedEventKeys.add(`${memberPrefix}__${m.date}__${String(m.title).trim().toLowerCase()}`);
     }
   });
 
@@ -1115,10 +1131,18 @@ export function calculateMemberStats(memberOrIndex, ewidencja = null, meetings =
 
         const dIdx = String(item.nrIndeksu || item.index || item.cleanIndex || '').replace(/\D/g, '').replace(/^0+/, '').trim();
         const dEmail = String(item.email || '').trim().toLowerCase();
-        const dName = String(item.imieNazwisko || item.name || item.fullName || '').trim().toLowerCase();
+        const dName = [
+          item.imieNazwisko,
+          item.name,
+          item.fullName,
+          item.authors,
+          item.speakers,
+          item.leadResearcher,
+        ].filter(Boolean).join(' ').trim().toLowerCase();
+        const allTextIndexes = dName.match(/\b\d{4,7}\b/g) || [];
 
         let isMatch = false;
-        if (cleanIdxDigits && dIdx && cleanIdxDigits === dIdx) isMatch = true;
+        if (cleanIdxDigits && ((dIdx && cleanIdxDigits === dIdx) || allTextIndexes.some(x => x.replace(/^0+/, '') === cleanIdxDigits))) isMatch = true;
         else if (rawEmail && dEmail && rawEmail === dEmail) isMatch = true;
         else if (rawFullName && dName && (rawFullName === dName || dName.includes(rawFullName) || rawFullName.includes(dName))) isMatch = true;
         else if (rawAliases && (dIdx && rawAliases.includes(dIdx) || dName && rawAliases.includes(dName))) isMatch = true;

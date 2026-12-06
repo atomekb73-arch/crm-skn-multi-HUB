@@ -52,6 +52,8 @@ import { isFacultySupervisor, isMonikaLyniewska, FACULTY_SUPERVISORS, PARTICIPAN
 import { matchMemberExact, matchSupervisorExact, resolveParticipantFromSavedIndex, parseAttendanceInput, parseAliasesList } from '../utils/meetingParser';
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
+import { useSettings } from '../context/SettingsContext';
+import { calculateEventDays, calculateEventPointsBreakdown } from '../utils/pointsCalculator';
 import { getMeetingAttendanceStorageKeys } from '../utils/storage';
 import { WSKZ_ORGANIZATIONS, getWskzOrgById } from '../config/wskzRegistry';
 import {
@@ -322,6 +324,7 @@ export default function MeetingsTab({
 }) {
   const { currentOrg, getStorageKey } = useOrg();
   const { user, isViewer } = useAuth();
+  const { weights } = useSettings() || {};
   const [selectedMeeting, setSelectedMeeting] = useState(null);
   const [activeMeetingId, setActiveMeetingId] = useState(null);
   const [isPending, startTransition] = useTransition();
@@ -1715,6 +1718,20 @@ export default function MeetingsTab({
           name = isGst ? `Gość #${idx + 1}` : (isSup ? `Opiekun #${idx + 1}` : `Uczestnik #${idx + 1}`);
         }
         const rola = String(isSup ? 'Opiekun' : (isSpk ? 'Prelegent' : (isGst ? 'Gość' : 'Członek koła'))).trim();
+        const totalEventDays = calculateEventDays(targetMeeting?.startDate || targetMeeting?.date, targetMeeting?.endDate);
+        const attendeeDays = typeof p.daysAttended === 'number' && p.daysAttended > 0 ? Math.min(totalEventDays, p.daysAttended) : totalEventDays;
+        const extraActs = Array.isArray(p.activities) ? p.activities : [];
+        const breakdown = calculateEventPointsBreakdown(targetMeeting, weights || {}, {
+          ...p,
+          daysAttended: attendeeDays,
+          activities: extraActs,
+        });
+        const computedPoints = (isSup || isSpk || isGst) ? 0 : breakdown.totalPoints;
+        const defaultActivityDesc = extraActs.length > 0
+          ? `Obecność + aktywności (${extraActs.join(', ')})`
+          : (breakdown.isConferenceOrDelegation
+              ? `Udział w konferencji/delegacji (${attendeeDays} dni)`
+              : (breakdown.isParticipantOnline ? 'Obecność na spotkaniu online' : 'Obecność na spotkaniu stacjonarnym'));
         return {
           nrIndeksu: nrIndeksu || '',
           name,
@@ -1723,16 +1740,17 @@ export default function MeetingsTab({
           joinTime: p.joinTime || '',
           durationMinutes: p.durationMinutes ?? null,
           durationStr: p.durationStr || '',
-          activities: Array.isArray(p.activities) ? p.activities : [],
-          daysAttended: typeof p.daysAttended === 'number' && p.daysAttended > 0 ? p.daysAttended : 1,
+          activities: extraActs,
+          daysAttended: attendeeDays,
           rola,
           role: isSup ? 'supervisor' : (isSpk ? 'speaker' : (isGst ? 'guest' : 'member')),
           isSupervisor: isSup,
           isSpeaker: isSpk,
           isGuest: isGst,
-          punkty: (isSup || isSpk || isGst) ? 0 : (Number(p.punkty ?? p.points ?? 1) || 1),
-          points: (isSup || isSpk || isGst) ? 0 : (Number(p.punkty ?? p.points ?? 1) || 1),
-          opisAktywnosci: p.opisAktywnosci || 'Obecność na spotkaniu'
+          punkty: computedPoints,
+          points: computedPoints,
+          trybUdzialu: breakdown.isParticipantOnline ? 'ONLINE' : 'STACJONARNY',
+          opisAktywnosci: p.opisAktywnosci || defaultActivityDesc
         };
       })
       .filter(p => p.nrIndeksu || p.name);
@@ -1821,7 +1839,13 @@ export default function MeetingsTab({
           meeting_type: currentMeetingType,
           total_participants: totalHeadcount,
           co_organizers: currentMeta.co_organizers || targetMeeting?.coOrganizers || [],
-          custom_payload: currentMeta.custom_payload || {}
+          custom_payload: {
+            ...(currentMeta.custom_payload || {}),
+            ...(targetMeeting?.isCustom ? { isCustom: true } : {}),
+            ...(targetMeeting?.endDate ? { endDate: targetMeeting.endDate } : {}),
+            ...(targetMeeting?.daysCount ? { daysCount: targetMeeting.daysCount } : {}),
+            ...(targetMeeting?.eventMode ? { eventMode: targetMeeting.eventMode } : {}),
+          }
         }).then(savedMeta => {
           if (savedMeta) {
             setMeetingMetadataMap(prev => ({
@@ -4147,7 +4171,13 @@ export default function MeetingsTab({
             meeting_type: currentMeetingType,
             total_participants: totalHeadcount,
             co_organizers: currentMeta.co_organizers || [],
-            custom_payload: currentMeta.custom_payload || {}
+            custom_payload: {
+            ...(currentMeta.custom_payload || {}),
+            ...(targetMeeting?.isCustom ? { isCustom: true } : {}),
+            ...(targetMeeting?.endDate ? { endDate: targetMeeting.endDate } : {}),
+            ...(targetMeeting?.daysCount ? { daysCount: targetMeeting.daysCount } : {}),
+            ...(targetMeeting?.eventMode ? { eventMode: targetMeeting.eventMode } : {}),
+          }
           }).then(savedMeta => {
             if (savedMeta) {
               setMeetingMetadataMap(prev => ({
