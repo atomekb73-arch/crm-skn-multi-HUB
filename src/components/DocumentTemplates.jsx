@@ -873,105 +873,15 @@ export function MembershipCertificateTemplate({
   );
 }
 
-// ─── 2. SZABLON: DYPLOM / CERTYFIKAT PRELECENTA ──────────────────────────────
-export function SpeakerDiplomaTemplate({
-  member,
-  presentationTopic = 'Wprowadzenie do problematyki badawczej i metodologii klinicznej',
-  presentationDate = '2026-02-16',
-  supervisors = [],
-  academicYear = getCurrentAcademicYear(),
-  docDate = new Date(),
-  isEditing = false,
-  onUpdateTopic = () => {},
-  org = null,
-}) {
-  const { id: orgId, name: orgName, shortName: orgShortName, tag: orgTag, unit: orgUnit } = getOrgMetadata(org);
-  const orgGenitive = formatOrgGenitive(orgName);
-  const orgAffiliationSub = getOrgAffiliationSub(orgName);
-
-  const docNumber = generateDocumentNumber('SPEAKER', member?.index || member?.indexNumber || '00000', academicYear, orgTag);
-  const activeSupervisors = getActiveSupervisors(supervisors, org);
-
-  const studentName = member?.fullName || `${member?.firstName || ''} ${member?.lastName || ''}`.trim() || 'Imię i Nazwisko Studenta';
-  const indexNumber = member?.index || member?.indexNumber || '—';
-
-  return (
-    <div className="w-full flex-1 flex flex-col justify-between bg-white text-slate-900 font-sans select-text relative">
-      {/* ── STREFA 1 (GÓRNA): Nagłówek Uczelniany i Koła ── */}
-      <div className="relative z-10 space-y-2">
-        <DocumentStandardHeader
-          org={org}
-          docNumber={docNumber}
-          docDate={docDate}
-          docLabel="Nr"
-          dateLabel="Data:"
-          borderBottom={true}
-          className="border-amber-300"
-        />
-      </div>
-
-      {/* ── STREFA 2 (ŚRODKOWA): Prestiżowy Środek Dyplomu ── */}
-      <div className="relative z-10 flex-grow flex flex-col justify-center my-2 sm:my-3.5 space-y-3 sm:space-y-4 text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 mx-auto shadow-2xs">
-          <Award size={26} />
-        </div>
-
-        <div>
-          <span className="text-[9.5px] uppercase tracking-widest font-medium text-amber-800 bg-amber-100/70 px-3.5 py-0.5 rounded-full border border-amber-300">
-            Certyfikat Wystąpienia Naukowego
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-normal tracking-wide text-slate-900 uppercase mt-2">
-            Dyplom Prelegenta
-          </h1>
-          <p className="text-[10px] text-slate-400 font-mono mt-0.5">Nr {docNumber}</p>
-        </div>
-
-        <div className="space-y-1 py-1">
-          <p className="text-[10.5px] text-slate-600 uppercase tracking-widest font-normal">Niniejszy certyfikat otrzymuje</p>
-          <h2 className="text-xl sm:text-2xl font-medium text-indigo-950 font-sans tracking-wide border-b-2 border-amber-400 inline-block pb-1 px-5">
-            {studentName}
-          </h2>
-          <p className="text-[10px] text-slate-500 font-mono">Nr Indeksu: {indexNumber}</p>
-        </div>
-
-        <div className="max-w-lg mx-auto bg-amber-50/60 p-3.5 sm:p-4 rounded-2xl border border-amber-200/90 text-center space-y-1.5 shadow-2xs font-normal">
-          <p className="text-[10px] text-amber-900 font-medium uppercase tracking-wider">
-            Za przygotowanie i wygłoszenie referatu naukowego pt.:
-          </p>
-          {isEditing ? (
-            <textarea
-              rows={2}
-              value={presentationTopic}
-              onChange={(e) => onUpdateTopic(e.target.value)}
-              className="w-full p-2 bg-white border border-amber-400 rounded-lg text-xs font-medium text-slate-900 italic text-center focus:outline-none"
-            />
-          ) : (
-            <p className="text-sm sm:text-base font-medium text-slate-900 italic px-2 leading-snug">
-              „{presentationTopic}”
-            </p>
-          )}
-          <p className="text-[10px] text-slate-500 mt-1 font-normal">
-            w ramach oficjalnego seminarium naukowego {orgName} ({academicYear})
-          </p>
-        </div>
-      </div>
-
-      {/* ── STREFA 3 (DOLNA): Podpisy i Stopka ── */}
-      <div className="relative z-10 mt-auto pt-2 space-y-2">
-        <DocumentSignaturesBlock
-          activeSupervisors={activeSupervisors}
-          orgShortName={orgShortName}
-          orgName={orgName}
-          orgUnit={orgUnit}
-          chairpersonTitle="Przewodniczący Koła Naukowego"
-          chairpersonSub={orgAffiliationSub}
-        />
-
-        <DocumentStandardFooter org={org} docDate={docDate} />
-      </div>
-    </div>
-  );
-}
+// ─── 2. SZABLON: DYPLOM / CERTYFIKAT PRELEGENTA (5 KROJÓW, PALETY, PION/POZIOM) ─
+export {
+  SpeakerDiplomaTemplate,
+  SpeakerDiplomaConfigurator,
+  SPEAKER_DIPLOMA_TEMPLATES,
+  SPEAKER_DIPLOMA_PALETTES,
+  getSpeakerTemplateDef,
+  getSpeakerPalette,
+} from './SpeakerDiplomaTemplates';
 
 // ─── 3. SZABLON: ZAŚWIADCZENIE O PEŁNIENIU FUNKCJI W ZARZĄDZIE KOŁA ──────────
 export function BoardCertificateTemplate({

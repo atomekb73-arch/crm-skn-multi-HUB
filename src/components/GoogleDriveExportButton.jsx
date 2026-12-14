@@ -20,6 +20,7 @@ export default function GoogleDriveExportButton({
   docDate = new Date(),
   org = null,
   isMultiPage = false,
+  orientation = 'portrait',
   disabled = false,
   compact = false,
 }) {
@@ -66,6 +67,7 @@ export default function GoogleDriveExportButton({
         folderUrlOrId: effectiveFolderUrl,
         fileName,
         isMultiPage,
+        orientation,
         orgId: org?.id || null,
         docNumber: docNumber || null,
       });

@@ -15,11 +15,14 @@ import {
 import {
   MembershipCertificateTemplate,
   SpeakerDiplomaTemplate,
+  SpeakerDiplomaConfigurator,
+  getSpeakerTemplateDef,
   AnnualReportProtocolTemplate,
   generateDocumentNumber,
   formatPolishDate,
   getOrgMetadata,
 } from './DocumentTemplates';
+import { OfficialWskzDocumentSheet, A4PreviewScaler } from './OfficialWskzDocumentA4';
 import { useSettings } from '../context/SettingsContext';
 import { useAcademicYear } from '../context/AcademicYearContext';
 import { useOrg } from '../context/OrgContext';
@@ -48,7 +51,10 @@ export default function CertificateModal({
   const academicYearOptions = academicYearCtx?.academicYearOptions || [];
 
   const [docType, setDocType] = useState(initialDocType);
-  const [presentationTopic, setPresentationTopic] = useState('');
+  const [presentationTopic, setPresentationTopic] = useState('Wprowadzenie do problematyki badawczej i metodologii klinicznej');
+  const [speakerTemplateId, setSpeakerTemplateId] = useState('classic');
+  const [speakerPaletteId, setSpeakerPaletteId] = useState('classic_amber');
+  const [speakerOrientation, setSpeakerOrientation] = useState('portrait');
   const [copied, setCopied] = useState(false);
   const { supervisors: contextSupervisors } = useSettings() || {};
   const orgCtx = useOrg();
@@ -207,9 +213,29 @@ export default function CertificateModal({
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
+          #print-document-container [data-a4-scale-wrapper],
+          #print-document-container [data-a4-scale-inner] {
+            width: auto !important;
+            height: auto !important;
+            transform: none !important;
+          }
+          #print-document-container #skn-a4-print-area {
+            width: ${speakerOrientation === 'landscape' ? '297mm' : '210mm'} !important;
+            max-width: ${speakerOrientation === 'landscape' ? '297mm' : '210mm'} !important;
+            height: ${speakerOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
+            min-height: ${speakerOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
+            max-height: ${speakerOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+            overflow: hidden !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
           @page {
-            size: A4 portrait;
-            margin: 8mm 8mm 8mm 8mm;
+            size: A4 ${docType === 'speaker' ? speakerOrientation : 'portrait'};
+            margin: ${docType === 'speaker' ? '0' : '8mm 8mm 8mm 8mm'};
           }
         }
       `}</style>
@@ -314,18 +340,29 @@ export default function CertificateModal({
           </div>
         </div>
 
-        {/* ── Sub-bar for Custom Settings (e.g. Speaker Topic) ── */}
+        {/* ── Sub-bar for Custom Settings (Speaker Topic + Template/Palette/Orientation) ── */}
         {docType === 'speaker' && (
-          <div className="bg-slate-950 px-6 py-2.5 border-b border-slate-800 flex items-center gap-3 text-xs print:hidden">
-            <label htmlFor="presentation-topic-input" className="text-slate-400 whitespace-nowrap font-medium">Temat prelekcji / wystąpienia:</label>
-            <input
-              id="presentation-topic-input"
-              name="presentationTopic"
-              type="text"
-              value={presentationTopic}
-              onChange={(e) => setPresentationTopic(e.target.value)}
-              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1 text-xs text-white focus:outline-none focus:border-amber-500 font-sans"
-              placeholder="Wpisz temat prezentacji prelegenta..."
+          <div className="bg-slate-950 px-6 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+            <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+              <label htmlFor="presentation-topic-input" className="text-slate-400 whitespace-nowrap font-medium">Temat prelekcji:</label>
+              <input
+                id="presentation-topic-input"
+                name="presentationTopic"
+                type="text"
+                value={presentationTopic}
+                onChange={(e) => setPresentationTopic(e.target.value)}
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1 text-xs text-white focus:outline-none focus:border-amber-500 font-sans"
+                placeholder="Wpisz temat prezentacji prelegenta..."
+              />
+            </div>
+            <SpeakerDiplomaConfigurator
+              compact
+              templateId={speakerTemplateId}
+              onChangeTemplate={setSpeakerTemplateId}
+              paletteId={speakerPaletteId}
+              onChangePalette={setSpeakerPaletteId}
+              orientation={speakerOrientation}
+              onChangeOrientation={setSpeakerOrientation}
             />
           </div>
         )}
@@ -345,13 +382,27 @@ export default function CertificateModal({
             )}
 
             {docType === 'speaker' && (
-              <SpeakerDiplomaTemplate
-                member={member || (allMembers && allMembers[0]) || { fullName: 'Imię i Nazwisko Studenta', index: '00000', field: 'Psychologia' }}
-                presentationTopic={presentationTopic}
-                supervisors={supervisors}
-                academicYear={academicYear}
-                org={currentOrg}
-              />
+              <A4PreviewScaler orientation={speakerOrientation}>
+                <OfficialWskzDocumentSheet
+                  org={currentOrg}
+                  academicYear={academicYear}
+                  docNumber={currentDocNumber}
+                  orientation={speakerOrientation}
+                  customChrome={Boolean(getSpeakerTemplateDef(speakerTemplateId)?.usesCustomChrome)}
+                >
+                  <SpeakerDiplomaTemplate
+                    member={member || (allMembers && allMembers[0]) || { fullName: 'Imię i Nazwisko Studenta', index: '00000', field: 'Psychologia' }}
+                    presentationTopic={presentationTopic}
+                    supervisors={supervisors}
+                    academicYear={academicYear}
+                    org={currentOrg}
+                    templateId={speakerTemplateId}
+                    paletteId={speakerPaletteId}
+                    orientation={speakerOrientation}
+                    docNumberOverride={currentDocNumber}
+                  />
+                </OfficialWskzDocumentSheet>
+              </A4PreviewScaler>
             )}
 
             {docType === 'protocol' && (

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Edit3,
@@ -9,9 +9,11 @@ import {
   FileSpreadsheet,
   FileText,
   Building2,
+  Loader2,
 } from 'lucide-react';
 import { getOrgMetadata, getActiveSupervisors, formatSupervisorName, formatPolishDate, formatOrgGenitive } from './DocumentTemplates';
 import GoogleDriveExportButton from './GoogleDriveExportButton';
+import { buildSafePdfFileName, downloadPdfFromElement } from '../services/googleDriveExportService';
 
 /**
  * Usuwa początkowy numer porządkowy z nazwy koła (np. "10 SKN Seksuologii" -> "SKN Seksuologii")
@@ -21,7 +23,78 @@ function cleanOrgName(name) {
 }
 
 /**
+ * Kontener wiernego skalowania arkusza A4 na ekranie (zachowuje proporcje aspect-[210/297] oraz aspect-[297/210]
+ * na węższych ekranach bez zawijania i obcinania układu, a w @media print przywraca wymiar 1:1 w mm).
+ */
+export function A4PreviewScaler({ orientation = 'portrait', isMultiPage = false, children }) {
+  const outerRef = useRef(null);
+  const [scale, setScale] = useState(1);
+
+  const isLandscape = orientation === 'landscape' && !isMultiPage;
+  const targetWidthPx = isLandscape ? 1122.5 : 794;
+  const targetHeightPx = isLandscape ? 792 : 1121;
+
+  useEffect(() => {
+    if (isMultiPage || typeof ResizeObserver === 'undefined' || !outerRef.current) {
+      setScale(1);
+      return undefined;
+    }
+
+    const updateScale = () => {
+      if (!outerRef.current) return;
+      const available = outerRef.current.clientWidth;
+      if (available > 0 && available < targetWidthPx) {
+        setScale(Math.max(0.28, (available - 4) / targetWidthPx));
+      } else {
+        setScale(1);
+      }
+    };
+
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(outerRef.current);
+    return () => ro.disconnect();
+  }, [targetWidthPx, isMultiPage]);
+
+  if (isMultiPage || scale >= 0.999) {
+    return (
+      <div ref={outerRef} className="w-full flex justify-center print:block">
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={outerRef} className="w-full flex justify-center overflow-hidden print:overflow-visible print:block">
+      <div
+        data-a4-scale-wrapper="true"
+        className={isLandscape ? 'aspect-[297/210] print:!w-auto print:!h-auto' : 'aspect-[210/297] print:!w-auto print:!h-auto'}
+        style={{
+          width: `${Math.round(targetWidthPx * scale)}px`,
+          height: `${Math.round(targetHeightPx * scale)}px`,
+          position: 'relative',
+        }}
+      >
+        <div
+          data-a4-scale-inner="true"
+          className="print:!transform-none print:!w-auto print:!h-auto"
+          style={{
+            width: `${targetWidthPx}px`,
+            height: `${targetHeightPx}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Komponent arkusza dokumentu A4 z oficjalnym nagłówkiem i stopką WSKZ
+ * Obsługuje zarówno orientację pionową (210×297 mm), jak i poziomą (297×210 mm) oraz tryb customChrome.
  */
 export function OfficialWskzDocumentSheet({
   children,
@@ -30,21 +103,29 @@ export function OfficialWskzDocumentSheet({
   docNumber = null,
   docDate = new Date(),
   isMultiPage = false,
+  orientation = 'portrait',
+  customChrome = false,
   className = '',
   style = {},
 }) {
   const { name: rawOrgName } = getOrgMetadata(org);
   const activeOrgName = cleanOrgName(rawOrgName);
+  const isLandscape = orientation === 'landscape' && !isMultiPage;
+
+  const sheetWidthMm = isLandscape ? '297mm' : '210mm';
+  const sheetHeightMm = isLandscape ? '209.5mm' : '296.5mm';
+  const aspectClass = isMultiPage ? '' : (isLandscape ? 'aspect-[297/210]' : 'aspect-[210/297]');
 
   return (
     <div
       id="skn-a4-print-area"
+      data-orientation={isLandscape ? 'landscape' : 'portrait'}
       style={{
         fontFamily: 'Arial, Helvetica, sans-serif',
-        width: '210mm',
-        minHeight: isMultiPage ? 'auto' : '296.5mm',
-        height: isMultiPage ? 'auto' : '296.5mm',
-        maxHeight: isMultiPage ? 'none' : '296.5mm',
+        width: sheetWidthMm,
+        minHeight: isMultiPage ? 'auto' : sheetHeightMm,
+        height: isMultiPage ? 'auto' : sheetHeightMm,
+        maxHeight: isMultiPage ? 'none' : sheetHeightMm,
         display: isMultiPage ? 'block' : 'flex',
         flexDirection: isMultiPage ? undefined : 'column',
         justifyContent: isMultiPage ? undefined : 'space-between',
@@ -55,77 +136,95 @@ export function OfficialWskzDocumentSheet({
         overflow: isMultiPage ? 'visible' : 'hidden',
         pageBreakAfter: isMultiPage ? 'auto' : 'avoid',
         breakAfter: isMultiPage ? 'auto' : 'avoid',
+        WebkitPrintColorAdjust: 'exact',
+        printColorAdjust: 'exact',
         ...style,
       }}
-      className={`w-full max-w-[210mm] shrink-0 bg-white text-slate-900 rounded-xs shadow-2xl border border-slate-300 relative select-text mb-8 print:mb-0 print:border-none print:shadow-none ${
-        isMultiPage ? 'min-h-auto h-auto' : 'h-[296.5mm] min-h-[296.5mm] max-h-[296.5mm] overflow-hidden'
+      className={`w-full ${isLandscape ? 'max-w-[297mm]' : 'max-w-[210mm]'} ${aspectClass} shrink-0 bg-white text-slate-900 rounded-xs shadow-2xl border border-slate-300 relative select-text mb-8 print:mb-0 print:border-none print:shadow-none ${
+        isMultiPage
+          ? 'min-h-auto h-auto'
+          : isLandscape
+            ? 'h-[209.5mm] min-h-[209.5mm] max-h-[209.5mm] overflow-hidden'
+            : 'h-[296.5mm] min-h-[296.5mm] max-h-[296.5mm] overflow-hidden'
       } ${className}`}
     >
-      {/* ── STREFA GÓRNA: Padding 12mm 20mm 0 20mm + Oficjalny Nagłówek WSKZ ── */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          padding: '12mm 20mm 0 20mm',
-          width: '100%',
-          boxSizing: 'border-box',
-        }}
-        className={`w-full select-text ${isMultiPage ? 'print:!p-0 print:!w-full print:!block' : 'flex-1'}`}
-      >
-        {/* 1:1 Oficjalny Nagłówek Graficzny WSKZ (Logo + Cytat Marka Twaina) */}
-        <div className="pb-3 select-none w-full">
-          <img
-            src="/wskz-header.png"
-            alt="Wyższa Szkoła Kształcenia Zawodowego — Nagłówek oficjalny"
-            className="w-full h-auto block object-contain"
-            loading="eager"
-          />
-        </div>
-
-        {/* Zawartość merytoryczna dokumentu */}
-        <div className="flex-1 flex flex-col w-full text-[11pt] leading-[1.5] text-[#111827]">
+      {customChrome ? (
+        <div className="w-full h-full flex-1 flex flex-col overflow-hidden">
           {children}
         </div>
-      </div>
-
-      {/* ── STREFA DOLNA: Full-Bleed Stopka WSKZ (tylko dla dokumentów jednostronicowych) ── */}
-      {!isMultiPage && (
-        <div
-          style={{ width: '100%', margin: 0, padding: 0 }}
-          className="break-inside-avoid select-none w-full mt-auto"
-        >
-          {/* Dyskretny, oficjalny pasek metadanych systemu CRM SKN WSKZ */}
+      ) : (
+        <>
+          {/* ── STREFA GÓRNA: Padding + Oficjalny Nagłówek WSKZ ── */}
           <div
-            style={{ padding: '0 20mm 16px 20mm' }}
-            className="flex items-end justify-between text-[8pt] text-slate-500 font-sans leading-tight select-text w-full"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              padding: isLandscape ? '6mm 16mm 0 16mm' : '12mm 20mm 0 20mm',
+              width: '100%',
+              boxSizing: 'border-box',
+            }}
+            className={`w-full select-text ${isMultiPage ? 'print:!p-0 print:!w-full print:!block' : 'flex-1 min-h-0'}`}
           >
-            <div className="text-left space-y-0.5">
-              <p className="text-[7.5pt] text-slate-400 leading-none">Autentyczność dokumentu potwierdzona w systemie</p>
-              <p className="text-[8pt] font-semibold text-slate-700 leading-none">CRM {formatOrgGenitive(activeOrgName)}</p>
-              <p className="text-[7.5pt] text-slate-400 leading-none">Wygenerowano w systemie CRM SKN WSKZ</p>
+            {/* 1:1 Oficjalny Nagłówek Graficzny WSKZ (Logo + Cytat Marka Twaina) */}
+            <div className={`${isLandscape ? 'pb-1.5' : 'pb-3'} select-none w-full shrink-0`}>
+              <img
+                src="/wskz-header.png"
+                alt="Wyższa Szkoła Kształcenia Zawodowego — Nagłówek oficjalny"
+                style={isLandscape ? { maxHeight: '14mm' } : undefined}
+                className={`${isLandscape ? 'w-auto' : 'w-full'} h-auto block object-contain`}
+                loading="eager"
+              />
             </div>
-            <div className="text-right shrink-0 space-y-0.5 font-sans">
-              <p className="text-[8pt] text-slate-500">Wrocław, {formatPolishDate(docDate || new Date())}</p>
-              {docNumber && <p className="font-mono text-[8pt] text-slate-700 font-medium">Nr ref.: {docNumber}</p>}
+
+            {/* Zawartość merytoryczna dokumentu */}
+            <div className="flex-1 min-h-0 flex flex-col w-full text-[11pt] leading-[1.5] text-[#111827]">
+              {children}
             </div>
           </div>
 
-          {/* 1:1 Oficjalna Stopka Graficzna WSKZ Full-Bleed */}
-          <img
-            src="/wskz-footer.png"
-            alt="Wyższa Szkoła Kształcenia Zawodowego — Stopka oficjalna"
-            style={{
-              width: '100%',
-              height: 'auto',
-              display: 'block',
-              margin: 0,
-              padding: 0,
-              verticalAlign: 'bottom',
-            }}
-            className="w-full h-auto block object-cover print:object-cover"
-            loading="eager"
-          />
-        </div>
+          {/* ── STREFA DOLNA: Full-Bleed Stopka WSKZ (tylko dla dokumentów jednostronicowych) ── */}
+          {!isMultiPage && (
+            <div
+              style={{ width: '100%', margin: 0, padding: 0 }}
+              className="break-inside-avoid select-none w-full mt-auto shrink-0"
+            >
+              {/* Dyskretny, oficjalny pasek metadanych systemu CRM SKN WSKZ */}
+              <div
+                style={{ padding: isLandscape ? '0 16mm 6px 16mm' : '0 20mm 16px 20mm' }}
+                className="flex items-end justify-between text-[8pt] text-slate-500 font-sans leading-tight select-text w-full"
+              >
+                <div className="text-left space-y-0.5">
+                  <p className="text-[7.5pt] text-slate-400 leading-none">Autentyczność dokumentu potwierdzona w systemie</p>
+                  <p className="text-[8pt] font-semibold text-slate-700 leading-none">CRM {formatOrgGenitive(activeOrgName)}</p>
+                  {!isLandscape && (
+                    <p className="text-[7.5pt] text-slate-400 leading-none">Wygenerowano w systemie CRM SKN WSKZ</p>
+                  )}
+                </div>
+                <div className="text-right shrink-0 space-y-0.5 font-sans">
+                  <p className="text-[8pt] text-slate-500">Wrocław, {formatPolishDate(docDate || new Date())}</p>
+                  {docNumber && <p className="font-mono text-[8pt] text-slate-700 font-medium">Nr ref.: {docNumber}</p>}
+                </div>
+              </div>
+
+              {/* 1:1 Oficjalna Stopka Graficzna WSKZ Full-Bleed */}
+              <img
+                src="/wskz-footer.png"
+                alt="Wyższa Szkoła Kształcenia Zawodowego — Stopka oficjalna"
+                style={{
+                  width: '100%',
+                  maxHeight: isLandscape ? '11mm' : undefined,
+                  height: 'auto',
+                  display: 'block',
+                  margin: 0,
+                  padding: 0,
+                  verticalAlign: 'bottom',
+                }}
+                className="w-full h-auto block object-cover print:object-cover"
+                loading="eager"
+              />
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -144,6 +243,8 @@ export default function OfficialWskzDocumentA4({
   academicYear = '2026/2027',
   org = null,
   isMultiPage = false,
+  orientation = 'portrait',
+  customChrome = false,
   isEditing = false,
   onToggleEdit = null,
   onExportExcel = null,
@@ -151,10 +252,40 @@ export default function OfficialWskzDocumentA4({
   extraActions = null,
   children,
 }) {
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
   if (!isOpen) return null;
+
+  const isLandscape = orientation === 'landscape' && !isMultiPage;
+  const printWidthMm = isLandscape ? '297mm' : '210mm';
+  const printHeightMm = isLandscape ? '209.5mm' : '296.5mm';
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (isDownloadingPdf) return;
+    const el = document.querySelector('#skn-a4-modal-backdrop #skn-a4-print-area');
+    if (!el) return;
+    setIsDownloadingPdf(true);
+    try {
+      const fileName = buildSafePdfFileName({
+        title,
+        docNumber: docNumber || documentCode || '',
+        orgShortName: org?.shortName || org?.tag || 'SKN',
+        date: docDate,
+      });
+      await downloadPdfFromElement(el, {
+        fileName,
+        isMultiPage,
+        orientation: isLandscape ? 'landscape' : 'portrait',
+      });
+    } catch (err) {
+      console.error('Błąd pobierania pliku PDF:', err);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   return createPortal(
@@ -166,7 +297,7 @@ export default function OfficialWskzDocumentA4({
       <style>{`
         @media print {
           @page {
-            size: A4 portrait;
+            size: A4 ${isLandscape ? 'landscape' : 'portrait'};
             margin: ${isMultiPage ? '14mm 0 16mm 0' : '0'};
           }
           * {
@@ -176,8 +307,8 @@ export default function OfficialWskzDocumentA4({
           html, body {
             margin: 0 !important;
             padding: 0 !important;
-            width: ${isMultiPage ? '100%' : '210mm'} !important;
-            ${isMultiPage ? '' : 'height: 296.5mm !important; max-height: 296.5mm !important; overflow: hidden !important;'}
+            width: ${isMultiPage ? '100%' : printWidthMm} !important;
+            ${isMultiPage ? '' : `height: ${printHeightMm} !important; max-height: ${printHeightMm} !important; overflow: hidden !important;`}
             background: #ffffff !important;
             ${isMultiPage ? 'overflow: visible !important;' : ''}
           }
@@ -190,8 +321,8 @@ export default function OfficialWskzDocumentA4({
             display: block !important;
             visibility: visible !important;
             overflow: ${isMultiPage ? 'visible' : 'hidden'} !important;
-            width: ${isMultiPage ? '100%' : '210mm'} !important;
-            ${isMultiPage ? 'min-height: auto !important;' : 'height: 296.5mm !important; max-height: 296.5mm !important;'}
+            width: ${isMultiPage ? '100%' : printWidthMm} !important;
+            ${isMultiPage ? 'min-height: auto !important;' : `height: ${printHeightMm} !important; max-height: ${printHeightMm} !important;`}
             background: transparent !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
@@ -201,13 +332,19 @@ export default function OfficialWskzDocumentA4({
           #skn-a4-modal-backdrop * {
             visibility: visible !important;
           }
+          #skn-a4-modal-backdrop [data-a4-scale-wrapper],
+          #skn-a4-modal-backdrop [data-a4-scale-inner] {
+            width: auto !important;
+            height: auto !important;
+            transform: none !important;
+          }
           #skn-a4-print-area {
             position: static !important;
-            width: ${isMultiPage ? '100%' : '210mm'} !important;
-            max-width: ${isMultiPage ? '100%' : '210mm'} !important;
-            min-height: ${isMultiPage ? 'auto' : '296.5mm'} !important;
-            height: ${isMultiPage ? 'auto' : '296.5mm'} !important;
-            max-height: ${isMultiPage ? 'none' : '296.5mm'} !important;
+            width: ${isMultiPage ? '100%' : printWidthMm} !important;
+            max-width: ${isMultiPage ? '100%' : printWidthMm} !important;
+            min-height: ${isMultiPage ? 'auto' : printHeightMm} !important;
+            height: ${isMultiPage ? 'auto' : printHeightMm} !important;
+            max-height: ${isMultiPage ? 'none' : printHeightMm} !important;
             margin: 0 auto !important;
             padding: 0 !important;
             box-sizing: border-box !important;
@@ -375,7 +512,7 @@ export default function OfficialWskzDocumentA4({
       {/* ── Górny Pasek Akcji (#skn-a4-top-bar, ukryty w druku) ── */}
       <div
         id="skn-a4-top-bar"
-        className="w-full max-w-[210mm] shrink-0 bg-white rounded-2xl border border-slate-300 shadow-xl p-3 sm:p-4 mb-4 flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden z-10"
+        className={`w-full ${isLandscape ? 'max-w-[297mm]' : 'max-w-[210mm]'} shrink-0 bg-white rounded-2xl border border-slate-300 shadow-xl p-3 sm:p-4 mb-4 flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden z-10`}
       >
         <div className="flex items-center gap-3 min-w-0 w-full sm:w-auto">
           <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -387,7 +524,7 @@ export default function OfficialWskzDocumentA4({
             </h3>
             <p className="text-[11px] text-slate-500 font-mono truncate">
               {documentCode && <span className="font-bold text-indigo-700 mr-1.5">{documentCode}</span>}
-              Format A4 • Rok akad. {academicYear}
+              Format A4 ({isLandscape ? 'Poziomo 297×210 mm' : 'Pionowo 210×297 mm'}) • Rok akad. {academicYear}
             </p>
           </div>
         </div>
@@ -446,10 +583,23 @@ export default function OfficialWskzDocumentA4({
             docDate={docDate}
             org={org}
             isMultiPage={isMultiPage}
+            orientation={isLandscape ? 'landscape' : 'portrait'}
             compact
           />
 
-          {/* 5. Drukuj / Zapisz PDF */}
+          {/* 5. Bezpośrednie pobranie pliku PDF */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isDownloadingPdf}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 transition cursor-pointer disabled:opacity-60"
+            title="Wygeneruj i pobierz bezpośrednio plik PDF A4"
+          >
+            {isDownloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            <span>Pobierz PDF</span>
+          </button>
+
+          {/* 6. Drukuj / Zapisz PDF (Ctrl+P) */}
           <button
             type="button"
             onClick={handlePrint}
@@ -460,7 +610,7 @@ export default function OfficialWskzDocumentA4({
             <span>Drukuj / Zapisz PDF</span>
           </button>
 
-          {/* 5. Zamknij podgląd */}
+          {/* 7. Zamknij podgląd */}
           <button
             type="button"
             onClick={onClose}
@@ -472,16 +622,20 @@ export default function OfficialWskzDocumentA4({
         </div>
       </div>
 
-      {/* ── Arkusz A4 ── */}
-      <OfficialWskzDocumentSheet
-        org={org}
-        academicYear={academicYear}
-        docNumber={docNumber || documentCode}
-        docDate={docDate}
-        isMultiPage={isMultiPage}
-      >
-        {children}
-      </OfficialWskzDocumentSheet>
+      {/* ── Arkusz A4 ze skalowaniem na mniejszych ekranach ── */}
+      <A4PreviewScaler orientation={isLandscape ? 'landscape' : 'portrait'} isMultiPage={isMultiPage}>
+        <OfficialWskzDocumentSheet
+          org={org}
+          academicYear={academicYear}
+          docNumber={docNumber || documentCode}
+          docDate={docDate}
+          isMultiPage={isMultiPage}
+          orientation={isLandscape ? 'landscape' : 'portrait'}
+          customChrome={customChrome}
+        >
+          {children}
+        </OfficialWskzDocumentSheet>
+      </A4PreviewScaler>
     </div>,
     document.body
   );

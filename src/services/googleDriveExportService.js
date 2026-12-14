@@ -85,10 +85,13 @@ export function buildSafePdfFileName({ title = 'Dokument_SKN', docNumber = '', o
  * i zwraca czysty ciąg Base64 (bez prefiksu data:application/pdf;base64,).
  * Biblioteki html2canvas-pro oraz jspdf są ładowane leniwie (dynamic import).
  */
-export async function generatePdfBase64FromElement(element, { isMultiPage = false } = {}) {
+export async function generatePdfBase64FromElement(element, { isMultiPage = false, orientation = 'portrait' } = {}) {
   if (!element) {
     throw new Error('Nie znaleziono arkusza dokumentu A4 do wygenerowania pliku PDF.');
   }
+
+  const isLandscape = orientation === 'landscape' && !isMultiPage;
+  const targetWindowWidth = isLandscape ? 1123 : 794;
 
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import('html2canvas-pro'),
@@ -114,8 +117,14 @@ export async function generatePdfBase64FromElement(element, { isMultiPage = fals
     allowTaint: false,
     backgroundColor: '#ffffff',
     logging: false,
-    windowWidth: element.scrollWidth || 794,
+    windowWidth: Math.max(element.scrollWidth || targetWindowWidth, targetWindowWidth),
     onclone: (clonedDoc) => {
+      // Zresetuj ewentualne skalowanie podglądu A4 w klonie, aby wyrenderować arkusz 1:1
+      clonedDoc.querySelectorAll('[data-a4-scale-wrapper], [data-a4-scale-inner]').forEach((el) => {
+        el.style.transform = 'none';
+        el.style.width = 'auto';
+        el.style.height = 'auto';
+      });
       // Ukryj elementy nieprzeznaczone do druku w klonie
       clonedDoc.querySelectorAll('.print\\:hidden').forEach((el) => {
         el.style.display = 'none';
@@ -129,25 +138,26 @@ export async function generatePdfBase64FromElement(element, { isMultiPage = fals
     },
   });
 
+  const pdfOrientation = isLandscape ? 'landscape' : 'portrait';
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    orientation: pdfOrientation,
     unit: 'mm',
     format: 'a4',
     compress: true,
   });
 
-  const pageWidthMm = 210;
-  const pageHeightMm = 297;
+  const pageWidthMm = isLandscape ? 297 : 210;
+  const pageHeightMm = isLandscape ? 210 : 297;
   const imgWidthMm = pageWidthMm;
   const imgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
 
   if (!isMultiPage || imgHeightMm <= pageHeightMm + 1) {
-    // Dokument jednostronicowy — dopasowanie 1:1 do arkusza A4
-    const imgData = canvas.toDataURL('image/jpeg', 0.92);
+    // Dokument jednostronicowy — dopasowanie 1:1 do arkusza A4 (Pion lub Poziom)
+    const imgData = canvas.toDataURL('image/jpeg', 0.94);
     const renderHeight = Math.min(imgHeightMm, pageHeightMm);
     pdf.addImage(imgData, 'JPEG', 0, 0, imgWidthMm, renderHeight, undefined, 'FAST');
   } else {
-    // Dokument wielostronicowy — podział canvasu na kolejne strony A4 (297mm)
+    // Dokument wielostronicowy — podział canvasu na kolejne strony A4
     const pageHeightPx = Math.floor((canvas.width * pageHeightMm) / pageWidthMm);
     let offsetY = 0;
     let pageIndex = 0;
@@ -177,7 +187,7 @@ export async function generatePdfBase64FromElement(element, { isMultiPage = fals
       const sliceData = pageCanvas.toDataURL('image/jpeg', 0.92);
 
       if (pageIndex > 0) {
-        pdf.addPage('a4', 'portrait');
+        pdf.addPage('a4', pdfOrientation);
       }
       pdf.addImage(sliceData, 'JPEG', 0, 0, pageWidthMm, sliceHeightMm, undefined, 'FAST');
 
@@ -192,6 +202,30 @@ export async function generatePdfBase64FromElement(element, { isMultiPage = fals
 }
 
 /**
+ * Bezpośrednie pobranie wygenerowanego pliku PDF A4 (Pion lub Poziom) na dysk użytkownika.
+ */
+export async function downloadPdfFromElement(
+  element,
+  { fileName = 'Dyplom_SKN.pdf', isMultiPage = false, orientation = 'portrait' } = {}
+) {
+  const base64 = await generatePdfBase64FromElement(element, { isMultiPage, orientation });
+  const byteChars = atob(base64);
+  const byteNumbers = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i += 1) {
+    byteNumbers[i] = byteChars.charCodeAt(i);
+  }
+  const blob = new Blob([new Uint8Array(byteNumbers)], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+/**
  * Generuje PDF A4 z arkusza DOM i wysyła go na webhook Google Apps Script,
  * który zapisuje plik bezpośrednio w folderze Google Drive przypisanym do koła.
  */
@@ -200,6 +234,7 @@ export async function uploadPdfToGoogleDrive({
   folderUrlOrId,
   fileName,
   isMultiPage = false,
+  orientation = 'portrait',
   orgId = null,
   docNumber = null,
 }) {
@@ -221,7 +256,7 @@ export async function uploadPdfToGoogleDrive({
     throw err;
   }
 
-  const fileBase64 = await generatePdfBase64FromElement(element, { isMultiPage });
+  const fileBase64 = await generatePdfBase64FromElement(element, { isMultiPage, orientation });
 
   // Używamy Content-Type: text/plain;charset=utf-8, aby uniknąć blokady CORS preflight (OPTIONS) w Google Apps Script
   const response = await fetch(webhookUrl, {

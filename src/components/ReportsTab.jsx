@@ -40,6 +40,8 @@ import {
 import {
   MembershipCertificateTemplate,
   SpeakerDiplomaTemplate,
+  SpeakerDiplomaConfigurator,
+  getSpeakerTemplateDef,
   BoardCertificateTemplate,
   MeetingsSummaryTableTemplate,
   MembersRegistryTemplate,
@@ -52,7 +54,7 @@ import {
   getMeetingAttendeesCount,
   getOrgMetadata,
 } from './DocumentTemplates';
-import OfficialWskzDocumentA4, { OfficialWskzDocumentSheet } from './OfficialWskzDocumentA4';
+import OfficialWskzDocumentA4, { OfficialWskzDocumentSheet, A4PreviewScaler } from './OfficialWskzDocumentA4';
 import Modal from './ui/Modal';
 import GoogleDriveExportButton from './GoogleDriveExportButton';
 import { exportMultipleSheetsToXlsx } from '../utils/exportToExcel';
@@ -217,9 +219,25 @@ export default function ReportsTab({
     attendeesCount: 0,
   });
 
-  // Specific form states
+  // Specific form states (Speaker Diploma + Board Certificate)
   const [presentationTopic, setPresentationTopic] = useState('Wprowadzenie do psychoonkologii klinicznej i form wsparcia pacjentów');
   const [presentationDate, setPresentationDate] = useState('2026-10-15');
+  const [speakerTemplateId, setSpeakerTemplateId] = useState('classic');
+  const [speakerPaletteId, setSpeakerPaletteId] = useState('classic_amber');
+  const [speakerOrientation, setSpeakerOrientation] = useState('portrait');
+  const [speakerNameOverride, setSpeakerNameOverride] = useState('');
+  const [speakerAffiliationOverride, setSpeakerAffiliationOverride] = useState('');
+  const [speakerEventName, setSpeakerEventName] = useState('');
+  const [speakerCustomLogo, setSpeakerCustomLogo] = useState('');
+  const [speakerChairName, setSpeakerChairName] = useState('');
+  const [speakerChairSignatureImg, setSpeakerChairSignatureImg] = useState('');
+  const [speakerSupervisorSignatureImg, setSpeakerSupervisorSignatureImg] = useState('');
+
+  const activeDocOrientation = selectedDocType === 'speaker' && !isPrintingProtocol ? speakerOrientation : 'portrait';
+  const activeDocCustomChrome =
+    selectedDocType === 'speaker' && !isPrintingProtocol
+      ? Boolean(getSpeakerTemplateDef(speakerTemplateId)?.usesCustomChrome)
+      : false;
   const [boardRole, setBoardRole] = useState(
     currentOrg?.name ? `Przewodniczący ${currentOrg.name}` : 'Przewodniczący Koła Naukowego'
   );
@@ -925,9 +943,12 @@ export default function ReportsTab({
       detailsText = `Sprawozdanie roczne WSKZ`;
     }
 
-    const recipientName = selectedMember
-      ? (selectedMember.fullName || `${selectedMember.firstName || ''} ${selectedMember.lastName || ''}`.trim())
-      : (selectedDocType === 'inter_club_summary' ? 'Władze Uczelni WSKZ' : (selectedDocType === 'members_registry' || selectedDocType === 'meetings_summary' || selectedDocType === 'annual_report' ? 'Koło Naukowe (Dziekanat)' : '—'));
+    const recipientName =
+      selectedDocType === 'speaker' && speakerNameOverride.trim()
+        ? speakerNameOverride.trim()
+        : selectedMember
+          ? (selectedMember.fullName || `${selectedMember.firstName || ''} ${selectedMember.lastName || ''}`.trim())
+          : (selectedDocType === 'inter_club_summary' ? 'Władze Uczelni WSKZ' : (selectedDocType === 'members_registry' || selectedDocType === 'meetings_summary' || selectedDocType === 'annual_report' ? 'Koło Naukowe (Dziekanat)' : '—'));
 
     const recipientIndex = selectedMember?.index || selectedMember?.indexNumber || (selectedDocType.includes('summary') || selectedDocType.includes('report') ? 'WSKZ' : '—');
 
@@ -1005,7 +1026,7 @@ export default function ReportsTab({
       <style>{`
         @media print {
           @page {
-            size: A4 portrait;
+            size: A4 ${activeDocOrientation};
             margin: ${isMultiPageDoc ? '14mm 0 16mm 0' : '0'};
           }
           * {
@@ -1081,12 +1102,18 @@ export default function ReportsTab({
             display: block !important;
           }
           ` : `
+          #reports-print-container [data-a4-scale-wrapper],
+          #reports-print-container [data-a4-scale-inner] {
+            width: auto !important;
+            height: auto !important;
+            transform: none !important;
+          }
           #reports-print-container #skn-a4-print-area {
-            width: 210mm !important;
-            max-width: 210mm !important;
-            height: 297mm !important;
-            min-height: 297mm !important;
-            max-height: 297mm !important;
+            width: ${activeDocOrientation === 'landscape' ? '297mm' : '210mm'} !important;
+            max-width: ${activeDocOrientation === 'landscape' ? '297mm' : '210mm'} !important;
+            height: ${activeDocOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
+            min-height: ${activeDocOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
+            max-height: ${activeDocOrientation === 'landscape' ? '209.5mm' : '296.5mm'} !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
@@ -1648,45 +1675,36 @@ export default function ReportsTab({
               </div>
             )}
 
-            {/* Specific Inputs for Speaker Diploma */}
+            {/* Specific Inputs for Speaker Diploma (5 szablonów, palety kolorów, Pion/Poziom, logotypy i podpisy) */}
             {selectedDocType === 'speaker' && (
-              <div className="space-y-3 pt-2 border-t border-slate-100">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Wybierz zrealizowaną prelekcję / spotkanie Koła:
-                  </label>
-                  <select
-                    onChange={(e) => {
-                      const m = legitimateMeetings.find(item => item.code === e.target.value || item.id === e.target.value);
-                      if (m) {
-                        setPresentationTopic(m.title);
-                        setPresentationDate(m.date || m.dateFormatted);
-                      }
-                    }}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-amber-500 font-sans"
-                  >
-                    <option value="">-- Wybierz z listy {legitimateMeetings.length} spotkań {currentOrg?.shortName || currentOrg?.name} --</option>
-                    {legitimateMeetings.map(m => (
-                      <option key={m.code || m.id} value={m.code || m.id}>
-                        [{m.code || m.id} • {m.dateFormatted || m.date}] {m.title.slice(0, 60)}... ({m.speaker})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Temat referatu / wystąpienia naukowego (edytowalny):
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={presentationTopic}
-                    onChange={(e) => setPresentationTopic(e.target.value)}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-amber-500 font-sans resize-none"
-                    placeholder="Wpisz pełny temat prezentacji..."
-                  />
-                </div>
-              </div>
+              <SpeakerDiplomaConfigurator
+                templateId={speakerTemplateId}
+                onChangeTemplate={setSpeakerTemplateId}
+                paletteId={speakerPaletteId}
+                onChangePalette={setSpeakerPaletteId}
+                orientation={speakerOrientation}
+                onChangeOrientation={setSpeakerOrientation}
+                legitimateMeetings={legitimateMeetings}
+                currentOrg={currentOrg}
+                presentationTopic={presentationTopic}
+                onChangeTopic={setPresentationTopic}
+                presentationDate={presentationDate}
+                onChangeDate={setPresentationDate}
+                eventName={speakerEventName}
+                onChangeEventName={setSpeakerEventName}
+                speakerNameOverride={speakerNameOverride}
+                onChangeSpeakerNameOverride={setSpeakerNameOverride}
+                speakerAffiliationOverride={speakerAffiliationOverride}
+                onChangeSpeakerAffiliationOverride={setSpeakerAffiliationOverride}
+                customClubLogo={speakerCustomLogo}
+                onChangeCustomClubLogo={setSpeakerCustomLogo}
+                chairpersonName={speakerChairName}
+                onChangeChairpersonName={setSpeakerChairName}
+                chairpersonSignatureImg={speakerChairSignatureImg}
+                onChangeChairpersonSignatureImg={setSpeakerChairSignatureImg}
+                supervisorSignatureImg={speakerSupervisorSignatureImg}
+                onChangeSupervisorSignatureImg={setSpeakerSupervisorSignatureImg}
+              />
             )}
             {/* Specific Inputs for Board Certificate */}
             {selectedDocType === 'board' && (
@@ -2095,6 +2113,7 @@ export default function ReportsTab({
                 docDate={docDate}
                 org={currentOrg}
                 isMultiPage={isMultiPageDoc}
+                orientation={activeDocOrientation}
                 disabled={isBlockedByEmptyYear}
               />
 
@@ -2254,16 +2273,38 @@ export default function ReportsTab({
             </div>
           )}
 
+          {/* Szybki pasek przełączania szablonu, koloru i orientacji bezpośrednio nad podglądem Dyplomu Prelegenta */}
+          {selectedDocType === 'speaker' && !isPrintingProtocol && (
+            <div className="bg-white border border-slate-200 px-3.5 py-2.5 rounded-xl flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xs print:hidden">
+              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <Award size={14} className="text-amber-600" />
+                <span>Wygląd dyplomu:</span>
+              </span>
+              <SpeakerDiplomaConfigurator
+                compact
+                templateId={speakerTemplateId}
+                onChangeTemplate={setSpeakerTemplateId}
+                paletteId={speakerPaletteId}
+                onChangePalette={setSpeakerPaletteId}
+                orientation={speakerOrientation}
+                onChangeOrientation={setSpeakerOrientation}
+              />
+            </div>
+          )}
+
           {/* Printable Document Sheet Container z płynnym, leniwym renderowaniem transition */}
           <div className="bg-slate-100 p-2 sm:p-4 rounded-2xl border border-slate-200 overflow-x-auto max-h-[85vh] overflow-y-auto flex justify-center items-start print:max-h-none print:overflow-visible print:p-0 print:bg-transparent print:border-none">
             <div id="reports-print-container" className={`w-full flex justify-center transition-opacity duration-150 ${isPending ? 'opacity-60 pointer-events-none' : 'opacity-100'}`}>
-              <OfficialWskzDocumentSheet
-                org={currentOrg}
-                academicYear={academicYear}
-                docNumber={currentDocNumber}
-                docDate={docDate}
-                isMultiPage={isMultiPageDoc}
-              >
+              <A4PreviewScaler orientation={activeDocOrientation} isMultiPage={isMultiPageDoc}>
+                <OfficialWskzDocumentSheet
+                  org={currentOrg}
+                  academicYear={academicYear}
+                  docNumber={currentDocNumber}
+                  docDate={docDate}
+                  isMultiPage={isMultiPageDoc}
+                  orientation={activeDocOrientation}
+                  customChrome={activeDocCustomChrome}
+                >
                 {isPrintingProtocol ? (
                   <OfficialRegistryProtocolTemplate
                     registry={filteredRegistry.length > 0 ? filteredRegistry : issuedRegistry}
@@ -2310,6 +2351,17 @@ export default function ReportsTab({
                         isEditing={isEditing}
                         onUpdateTopic={setPresentationTopic}
                         org={currentOrg}
+                        templateId={speakerTemplateId}
+                        paletteId={speakerPaletteId}
+                        orientation={speakerOrientation}
+                        speakerNameOverride={speakerNameOverride}
+                        speakerAffiliationOverride={speakerAffiliationOverride}
+                        eventName={speakerEventName}
+                        docNumberOverride={currentDocNumber}
+                        customClubLogo={speakerCustomLogo}
+                        chairpersonName={speakerChairName}
+                        chairpersonSignatureImg={speakerChairSignatureImg}
+                        supervisorSignatureImg={speakerSupervisorSignatureImg}
                       />
                     )}
 
@@ -2405,7 +2457,8 @@ export default function ReportsTab({
                     )}
                   </>
                 )}
-              </OfficialWskzDocumentSheet>
+                </OfficialWskzDocumentSheet>
+              </A4PreviewScaler>
             </div>
           </div>
         </div>
@@ -2423,6 +2476,8 @@ export default function ReportsTab({
         academicYear={academicYear}
         org={currentOrg}
         isMultiPage={isMultiPageDoc}
+        orientation={activeDocOrientation}
+        customChrome={activeDocCustomChrome}
         isEditing={isEditing}
         onToggleEdit={() => setIsEditing(!isEditing)}
         onExportExcel={
@@ -2515,6 +2570,16 @@ export default function ReportsTab({
                 </>
               )}
             </div>
+          ) : selectedDocType === 'speaker' && !isPrintingProtocol ? (
+            <SpeakerDiplomaConfigurator
+              compact
+              templateId={speakerTemplateId}
+              onChangeTemplate={setSpeakerTemplateId}
+              paletteId={speakerPaletteId}
+              onChangePalette={setSpeakerPaletteId}
+              orientation={speakerOrientation}
+              onChangeOrientation={setSpeakerOrientation}
+            />
           ) : null
         }
       >
@@ -2564,6 +2629,17 @@ export default function ReportsTab({
                 isEditing={isEditing}
                 onUpdateTopic={setPresentationTopic}
                 org={currentOrg}
+                templateId={speakerTemplateId}
+                paletteId={speakerPaletteId}
+                orientation={speakerOrientation}
+                speakerNameOverride={speakerNameOverride}
+                speakerAffiliationOverride={speakerAffiliationOverride}
+                eventName={speakerEventName}
+                docNumberOverride={currentDocNumber}
+                customClubLogo={speakerCustomLogo}
+                chairpersonName={speakerChairName}
+                chairpersonSignatureImg={speakerChairSignatureImg}
+                supervisorSignatureImg={speakerSupervisorSignatureImg}
               />
             )}
 
