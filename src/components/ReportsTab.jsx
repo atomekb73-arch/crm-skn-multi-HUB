@@ -39,9 +39,6 @@ import {
 } from 'lucide-react';
 import {
   MembershipCertificateTemplate,
-  SpeakerDiplomaTemplate,
-  SpeakerDiplomaConfigurator,
-  getSpeakerTemplateDef,
   BoardCertificateTemplate,
   MeetingsSummaryTableTemplate,
   MembersRegistryTemplate,
@@ -54,6 +51,11 @@ import {
   getMeetingAttendeesCount,
   getOrgMetadata,
 } from './DocumentTemplates';
+import {
+  SpeakerDiplomaTemplate,
+  SpeakerDiplomaConfigurator,
+  getSpeakerTemplateDef,
+} from './SpeakerDiplomaTemplates';
 import OfficialWskzDocumentA4, { OfficialWskzDocumentSheet, A4PreviewScaler } from './OfficialWskzDocumentA4';
 import Modal from './ui/Modal';
 import GoogleDriveExportButton from './GoogleDriveExportButton';
@@ -232,12 +234,6 @@ export default function ReportsTab({
   const [speakerChairName, setSpeakerChairName] = useState('');
   const [speakerChairSignatureImg, setSpeakerChairSignatureImg] = useState('');
   const [speakerSupervisorSignatureImg, setSpeakerSupervisorSignatureImg] = useState('');
-
-  const activeDocOrientation = selectedDocType === 'speaker' && !isPrintingProtocol ? speakerOrientation : 'portrait';
-  const activeDocCustomChrome =
-    selectedDocType === 'speaker' && !isPrintingProtocol
-      ? Boolean(getSpeakerTemplateDef(speakerTemplateId)?.usesCustomChrome)
-      : false;
   const [boardRole, setBoardRole] = useState(
     currentOrg?.name ? `Przewodniczący ${currentOrg.name}` : 'Przewodniczący Koła Naukowego'
   );
@@ -521,6 +517,12 @@ export default function ReportsTab({
     if (isPrintingProtocol) return true;
     return selectedDocType !== 'membership' && selectedDocType !== 'speaker' && selectedDocType !== 'board';
   }, [isPrintingProtocol, selectedDocType]);
+
+  const activeDocOrientation = selectedDocType === 'speaker' && !isPrintingProtocol ? speakerOrientation : 'portrait';
+  const activeDocCustomChrome =
+    selectedDocType === 'speaker' && !isPrintingProtocol
+      ? Boolean(getSpeakerTemplateDef(speakerTemplateId)?.usesCustomChrome)
+      : false;
   const [manualForm, setManualForm] = useState({
     id: '',
     type: 'Zaświadczenie Członka',

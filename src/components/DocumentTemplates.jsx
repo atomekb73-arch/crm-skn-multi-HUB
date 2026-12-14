@@ -873,15 +873,7 @@ export function MembershipCertificateTemplate({
   );
 }
 
-// ─── 2. SZABLON: DYPLOM / CERTYFIKAT PRELEGENTA (5 KROJÓW, PALETY, PION/POZIOM) ─
-export {
-  SpeakerDiplomaTemplate,
-  SpeakerDiplomaConfigurator,
-  SPEAKER_DIPLOMA_TEMPLATES,
-  SPEAKER_DIPLOMA_PALETTES,
-  getSpeakerTemplateDef,
-  getSpeakerPalette,
-} from './SpeakerDiplomaTemplates';
+// ─── 2. SZABLON: DYPLOM / CERTYFIKAT PRELEGENTA (zdefiniowany w SpeakerDiplomaTemplates.jsx) ─
 
 // ─── 3. SZABLON: ZAŚWIADCZENIE O PEŁNIENIU FUNKCJI W ZARZĄDZIE KOŁA ──────────
 export function BoardCertificateTemplate({

@@ -14,14 +14,16 @@ import {
 } from 'lucide-react';
 import {
   MembershipCertificateTemplate,
-  SpeakerDiplomaTemplate,
-  SpeakerDiplomaConfigurator,
-  getSpeakerTemplateDef,
   AnnualReportProtocolTemplate,
   generateDocumentNumber,
   formatPolishDate,
   getOrgMetadata,
 } from './DocumentTemplates';
+import {
+  SpeakerDiplomaTemplate,
+  SpeakerDiplomaConfigurator,
+  getSpeakerTemplateDef,
+} from './SpeakerDiplomaTemplates';
 import { OfficialWskzDocumentSheet, A4PreviewScaler } from './OfficialWskzDocumentA4';
 import { useSettings } from '../context/SettingsContext';
 import { useAcademicYear } from '../context/AcademicYearContext';
