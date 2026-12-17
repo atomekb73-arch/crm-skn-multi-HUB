@@ -75,14 +75,96 @@ function sanitizeClubs(rawClubs, email = '') {
   return Array.from(valid);
 }
 
-function setCors(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization'
-  );
+const DEFAULT_PRODUCTION_ORIGINS = [
+  'https://crm-skn-multi-hub.vercel.app',
+];
+
+function getAllowedOriginsSet() {
+  const allowed = new Set(DEFAULT_PRODUCTION_ORIGINS);
+
+  const vercelEnvHosts = [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ];
+  for (const host of vercelEnvHosts) {
+    const cleanHost = String(host || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (cleanHost) {
+      allowed.add(`https://${cleanHost}`);
+    }
+  }
+
+  const extra = String(process.env.CRM_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const raw of extra) {
+    try {
+      allowed.add(new URL(raw).origin.toLowerCase());
+    } catch {
+      // Ignoruj niepoprawnie sformatowane wpisy w zmiennej środowiskowej
+    }
+  }
+
+  return allowed;
+}
+
+function evaluateOrigin(req) {
+  const rawOrigin = String(req.headers?.origin || '').trim();
+  if (!rawOrigin) {
+    // Żądanie same-origin bez nagłówka Origin (brak nagłówka Access-Control-Allow-Origin)
+    return { allowed: true, allowOriginHeader: null };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawOrigin);
+  } catch {
+    return { allowed: false, allowOriginHeader: null };
+  }
+
+  const normalizedOrigin = parsed.origin.toLowerCase();
+  const allowedSet = getAllowedOriginsSet();
+
+  if (allowedSet.has(normalizedOrigin)) {
+    return { allowed: true, allowOriginHeader: parsed.origin };
+  }
+
+  // Dopasowanie same-host po HTTPS (dla własnej domeny podpiętej do tego projektu Vercel)
+  const reqHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (parsed.protocol === 'https:' && reqHost && parsed.host.toLowerCase() === reqHost) {
+    return { allowed: true, allowOriginHeader: parsed.origin };
+  }
+
+  // Środowisko lokalne (wyłącznie poza produkcją Vercel, ścisłe porównanie hostname)
+  const isVercelProduction = String(process.env.VERCEL_ENV || '').trim().toLowerCase() === 'production';
+  if (
+    !isVercelProduction &&
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return { allowed: true, allowOriginHeader: parsed.origin };
+  }
+
+  return { allowed: false, allowOriginHeader: null };
+}
+
+function applyCors(req, res) {
+  const { allowed, allowOriginHeader } = evaluateOrigin(req);
+
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (allowed && allowOriginHeader) {
+    res.setHeader('Access-Control-Allow-Origin', allowOriginHeader);
+  }
+
+  return { allowed };
 }
 
 function getSupabaseClients() {
@@ -499,7 +581,13 @@ async function listUsers(client, hasServiceRole) {
 }
 
 export default async function handler(req, res) {
-  setCors(req, res);
+  const cors = applyCors(req, res);
+
+  if (!cors.allowed) {
+    return res.status(403).json({
+      error: 'Niedozwolone źródło żądania (polityka CORS).',
+    });
+  }
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
