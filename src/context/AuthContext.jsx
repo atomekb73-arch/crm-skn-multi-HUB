@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { supabase } from '../supabaseClient';
 import {
   saveUserPasswordToDB,
   saveAccessUsersToDB,
@@ -279,21 +280,39 @@ export function getUserFirstLoginStatus(email, userRecord = null) {
   return true;
 }
 
-/** Prosty dekoder JWT Payload dla Google OAuth 2.0 Identity Services */
-function parseJwtPayload(token) {
+/**
+ * Wylicza kryptograficzny dowód znajomości skrótu hasła dla sesji lokalnej (ochrona przed ręczną manipulacją localStorage w DevTools).
+ */
+async function computeSessionProof(email, passwordHash) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !passwordHash) return null;
+  return await hashPassword(String(passwordHash).trim(), `session_proof:${cleanEmail}`);
+}
+
+/**
+ * Wywołuje serwerowy mostek migracyjny /api/auth/session-bridge, który po weryfikacji hasła po stronie serwera
+ * zakłada lub aktualizuje konto w Supabase Auth (auth.users), umożliwiając wystawienie podpisanego tokenu JWT.
+ */
+async function bridgeProvisionSupabaseAuthUser(email, password) {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return { provisioned: false };
+  }
   try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch (e) {
-    console.error('Błąd dekodowania JWT:', e);
-    return null;
+    const res = await fetch('/api/auth/session-bridge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) {
+      return { provisioned: false, status: res.status };
+    }
+    const data = await res.json().catch(() => ({}));
+    return {
+      provisioned: Boolean(data?.provisioned),
+      mustChangePassword: data?.mustChangePassword,
+    };
+  } catch {
+    return { provisioned: false };
   }
 }
 
@@ -394,12 +413,20 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     try {
       if (user && isAuthenticated) {
+        const prevSession = readStorageJson('crm_skn_auth_session') || {};
+        const preservedProof =
+          String(prevSession.email || '').toLowerCase().trim() === String(user.email || '').toLowerCase().trim()
+            ? prevSession.proof || null
+            : null;
         localStorage.setItem('crm_skn_auth_user', JSON.stringify(user));
         localStorage.setItem('crm_skn_auth_session', JSON.stringify({
           email: user.email,
           name: user.name,
           role: user.role,
-          timestamp: Date.now(),
+          mustChangePassword: Boolean(user.mustChangePassword),
+          hasSupabaseJwt: Boolean(user.hasSupabaseJwt),
+          ...(preservedProof ? { proof: preservedProof } : {}),
+          timestamp: prevSession.timestamp || Date.now(),
         }));
       } else if (!isAuthenticated) {
         localStorage.removeItem('crm_skn_auth_user');
@@ -783,7 +810,7 @@ export function AuthProvider({ children }) {
     }
   }, [isAuthenticated, checkEmailStatus]);
 
-  /** Logowanie z hasłem z obowiązkową weryfikacją skrótu SHA-256 (brak ominięcia requiresActivation bez hasła) */
+  /** Logowanie serwerowe Supabase Auth (JWT) z mostkiem migracyjnym dla dotychczasowych kont SSOT */
   const loginWithPassword = useCallback(async (inputEmail, inputPassword) => {
     if (!inputEmail || !inputPassword) {
       return { success: false, error: 'Wypełnij wszystkie pola formularza.' };
@@ -792,11 +819,8 @@ export function AuthProvider({ children }) {
     const cleanEmail = inputEmail.trim().toLowerCase();
     const cleanPassword = inputPassword.trim();
 
-    let status = checkEmailStatus(cleanEmail);
-    if (!status.authorized) {
-      await refreshRemoteAccess(cleanEmail);
-      status = checkEmailStatus(cleanEmail);
-    }
+    await refreshRemoteAccess(cleanEmail);
+    const status = checkEmailStatus(cleanEmail);
     if (!status.authorized) {
       return { success: false, error: status.error };
     }
@@ -816,20 +840,33 @@ export function AuthProvider({ children }) {
       };
     }
 
-    // 1. Priorytet SSOT: skrót zapisany w Supabase (organization_settings / rbac_users_registry)
     let isPasswordValid = false;
     let matchedViaTempOrStarter = false;
+    let supabaseJwtSession = null;
 
-    if (status.remotePassword) {
+    // KROK A: Pierwszeństwo dla natywnego serwerowego uwierzytelniania Supabase Auth (podpisany token JWT)
+    try {
+      const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password: cleanPassword,
+      });
+      if (!authErr && authData?.session?.access_token && authData?.user) {
+        isPasswordValid = true;
+        supabaseJwtSession = authData.session;
+      }
+    } catch {
+      // Brak połączenia z GoTrue lub konto czeka na mostek migracyjny
+    }
+
+    // KROK B: Weryfikacja SSOT + automatyczna migracja konta do Supabase Auth (JWT) przez /api/auth/session-bridge
+    if (!isPasswordValid && status.remotePassword) {
       isPasswordValid = await verifyPassword(cleanPassword, status.remotePassword, cleanEmail);
     }
 
-    // 2. Fallback na lokalnie zapisany hash (dla kont z tej przeglądarki sprzed synchronizacji SSOT)
     if (!isPasswordValid && !status.remotePassword && storedPasswordOrHash) {
       isPasswordValid = await verifyPassword(cleanPassword, storedPasswordOrHash, cleanEmail);
     }
 
-    // 3. Jednorazowe hasło tymczasowe przypisane na liście dostępu przed pierwszą aktywacją
     if (!isPasswordValid && !isMaster && !status.activated && tempPassword) {
       const tempOk = await verifyPassword(cleanPassword, tempPassword, cleanEmail);
       if (tempOk) {
@@ -838,7 +875,6 @@ export function AuthProvider({ children }) {
       }
     }
 
-    // 4. Kompatybilność wyłącznie dla nieaktywowanych jeszcze kont sprzed Kroku 1.4, które nie mają żadnego hasha w bazie
     if (
       !isPasswordValid &&
       !isMaster &&
@@ -851,7 +887,6 @@ export function AuthProvider({ children }) {
       matchedViaTempOrStarter = true;
     }
 
-    // 5. Hasło główne Superadmina z konfiguracji środowiska (jeśli skonfigurowane)
     if (!isPasswordValid && isMaster && ADMIN_PASSWORD && cleanPassword === ADMIN_PASSWORD) {
       isPasswordValid = true;
     }
@@ -860,18 +895,21 @@ export function AuthProvider({ children }) {
       return { success: false, error: 'Nieprawidłowe hasło dostępowe.' };
     }
 
+    const verifiedHash = await hashPassword(cleanPassword, cleanEmail);
+
     // Wymuszenie zmiany hasła przy pierwszym logowaniu lub po użyciu hasła tymczasowego/startowego
+    const jwtMustChange = Boolean(supabaseJwtSession?.user?.user_metadata?.must_change_password);
     const requiresFirstChange = !isMaster && (
       matchedViaTempOrStarter ||
       isStarterPassword ||
+      jwtMustChange ||
       status.isFirstLogin ||
       status.mustChangePassword
     );
 
-    // Utrwal bezpieczny skrót SHA-256 lokalnie oraz zsynchronizuj z Supabase SSOT (gdy to hasło stałe)
+    // Utrwal bezpieczny skrót SHA-256 w Supabase SSOT (zanim wywołamy mostek migracyjny, aby serwer widział aktualny hash)
     if (!requiresFirstChange) {
       try {
-        const verifiedHash = await hashPassword(cleanPassword, cleanEmail);
         const passwords = readStorageJson('skn_user_passwords') || {};
         passwords[cleanEmail] = verifiedHash;
         localStorage.setItem('skn_user_passwords', JSON.stringify(passwords));
@@ -880,21 +918,38 @@ export function AuthProvider({ children }) {
         localStorage.setItem('skn_user_first_login_status', JSON.stringify(statusMap));
 
         if (!status.remotePassword || !String(status.remotePassword).startsWith('sha256$')) {
-          persistPasswordToSupabase(cleanEmail, verifiedHash, status.user).catch(console.warn);
+          await persistPasswordToSupabase(cleanEmail, verifiedHash, status.user).catch(console.warn);
         }
       } catch {}
     }
 
+    // Jeśli użytkownik nie miał jeszcze konta w auth.users, uruchom serwerowy mostek migracyjny i pobierz prawdziwy JWT
+    if (!supabaseJwtSession) {
+      const bridgeRes = await bridgeProvisionSupabaseAuthUser(cleanEmail, cleanPassword);
+      if (bridgeRes.provisioned) {
+        try {
+          const { data: retryAuth } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: cleanPassword,
+          });
+          if (retryAuth?.session?.access_token) {
+            supabaseJwtSession = retryAuth.session;
+          }
+        } catch {}
+      }
+    }
+
+    const sessionProof = await computeSessionProof(cleanEmail, verifiedHash);
+
     const sessionUser = sanitizeSessionUser({
       ...status.user,
+      authUserId: supabaseJwtSession?.user?.id || status.user?.authUserId || null,
+      hasSupabaseJwt: Boolean(supabaseJwtSession?.access_token),
       mustChangePassword: requiresFirstChange,
     });
     if (!sessionUser) {
       return { success: false, error: 'Brak aktywnego przypisania do żadnego koła naukowego.' };
     }
-
-    setUser(sessionUser);
-    setIsAuthenticated(true);
 
     try {
       localStorage.setItem('crm_skn_auth_session', JSON.stringify({
@@ -902,6 +957,8 @@ export function AuthProvider({ children }) {
         name: sessionUser.name,
         role: sessionUser.role,
         mustChangePassword: requiresFirstChange,
+        hasSupabaseJwt: Boolean(supabaseJwtSession?.access_token),
+        ...(sessionProof ? { proof: sessionProof } : {}),
         timestamp: Date.now(),
       }));
       localStorage.setItem('crm_skn_auth_user', JSON.stringify(sessionUser));
@@ -909,9 +966,13 @@ export function AuthProvider({ children }) {
       console.warn('Błąd zapisu sesji:', e);
     }
 
+    setUser(sessionUser);
+    setIsAuthenticated(true);
+
     return {
       success: true,
       mustChangePassword: requiresFirstChange,
+      hasSupabaseJwt: Boolean(supabaseJwtSession?.access_token),
       user: sessionUser,
     };
   }, [checkEmailStatus]);
@@ -969,6 +1030,32 @@ export function AuthProvider({ children }) {
       // Zapis nowego hasła w Supabase SSOT (logowanie z dowolnego urządzenia)
       await persistPasswordToSupabase(cleanEmail, hashed, userData, oldHash);
 
+      // Aktualizuj również hasło po stronie serwera Supabase Auth (auth.users), jeśli sesja JWT jest aktywna
+      // lub zmigruj konto od razu przez mostek serwerowy /api/auth/session-bridge
+      let hasSupabaseJwt = false;
+      try {
+        const { data: currentSession } = await supabase.auth.getSession();
+        if (
+          currentSession?.session?.access_token &&
+          String(currentSession.session.user?.email || '').trim().toLowerCase() === cleanEmail
+        ) {
+          const { error: updAuthErr } = await supabase.auth.updateUser({
+            password: p1,
+            data: { must_change_password: false },
+          });
+          hasSupabaseJwt = !updAuthErr;
+        } else {
+          const bridgeRes = await bridgeProvisionSupabaseAuthUser(cleanEmail, p1);
+          if (bridgeRes.provisioned) {
+            const { data: signInRes } = await supabase.auth.signInWithPassword({
+              email: cleanEmail,
+              password: p1,
+            });
+            hasSupabaseJwt = Boolean(signInRes?.session?.access_token);
+          }
+        }
+      } catch {}
+
       // 2. Oznacz isFirstLogin / mustChangePassword jako false
       let statusMap = {};
       try {
@@ -999,22 +1086,30 @@ export function AuthProvider({ children }) {
 
       // 4. Utwórz obiekt zautoryzowanego użytkownika ze ścisłą izolacją kół
       const verified = userData || checkEmailStatus(cleanEmail)?.user;
-      const authUser = sanitizeSessionUser({ ...verified, mustChangePassword: false });
+      const authUser = sanitizeSessionUser({
+        ...verified,
+        hasSupabaseJwt,
+        mustChangePassword: false,
+      });
       if (!authUser) {
         return { success: false, error: 'Brak aktywnych uprawnień do któregokolwiek koła naukowego.' };
       }
 
-      setUser(authUser);
-      setIsAuthenticated(true);
+      const sessionProof = await computeSessionProof(cleanEmail, hashed);
 
       localStorage.setItem('crm_skn_auth_session', JSON.stringify({
         email: cleanEmail,
         name: authUser.name,
         role: authUser.role,
         mustChangePassword: false,
+        hasSupabaseJwt,
+        ...(sessionProof ? { proof: sessionProof } : {}),
         timestamp: Date.now(),
       }));
       localStorage.setItem('crm_skn_auth_user', JSON.stringify(authUser));
+
+      setUser(authUser);
+      setIsAuthenticated(true);
 
       return { success: true, user: authUser };
     } catch (e) {
@@ -1031,34 +1126,59 @@ export function AuthProvider({ children }) {
     return await changePassword(user.email, newPassword, confirmPassword, user);
   }, [user, changePassword]);
 
-  /** Logowanie za pomocą Google OAuth 2.0 z pełną weryfikacją uprawnień w Supabase */
+  /** Logowanie za pomocą Google OAuth 2.0 z serwerową weryfikacją podpisu JWT przez Supabase Auth */
   const loginWithGoogle = useCallback(async (credentialResponse) => {
     if (!credentialResponse?.credential) {
-      console.error('Brak tokenu w odpowiedzi Google OAuth');
       return { success: false, error: 'Brak tokenu Google OAuth.' };
     }
 
-    const payload = parseJwtPayload(credentialResponse.credential);
-    if (!payload || !payload.email) {
-      console.error('Nieprawidłowy payload Google OAuth');
-      return { success: false, error: 'Nieprawidłowy token Google OAuth.' };
+    let verifiedEmail = '';
+    let verifiedName = '';
+    let verifiedAvatar = '';
+    let authUserId = null;
+
+    try {
+      const { data: oauthData, error: oauthErr } = await supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: credentialResponse.credential,
+      });
+      if (oauthErr || !oauthData?.user?.email) {
+        return {
+          success: false,
+          error: 'Weryfikacja podpisu kryptograficznego tokenu Google OAuth nie powiodła się.',
+        };
+      }
+      verifiedEmail = String(oauthData.user.email).toLowerCase().trim();
+      verifiedName =
+        oauthData.user.user_metadata?.full_name ||
+        oauthData.user.user_metadata?.name ||
+        '';
+      verifiedAvatar = oauthData.user.user_metadata?.avatar_url || oauthData.user.user_metadata?.picture || '';
+      authUserId = oauthData.user.id || null;
+    } catch {
+      return {
+        success: false,
+        error: 'Błąd serwerowej weryfikacji tokenu Google OAuth.',
+      };
     }
 
-    const email = payload.email.toLowerCase().trim();
-    await refreshRemoteAccess(email);
-    const status = checkEmailStatus(email);
+    await refreshRemoteAccess(verifiedEmail);
+    const status = checkEmailStatus(verifiedEmail);
     if (!status.authorized || !status.user) {
+      await supabase.auth.signOut().catch(() => {});
       return { success: false, error: status.error || 'Brak uprawnień dostępu do systemu CRM.' };
     }
 
     const newUser = sanitizeSessionUser({
       ...status.user,
-      name: payload.name || payload.given_name || status.user.name,
-      avatarUrl: payload.picture || '',
-      token: credentialResponse.credential,
+      authUserId,
+      hasSupabaseJwt: true,
+      name: verifiedName || status.user.name,
+      avatarUrl: verifiedAvatar,
     });
 
     if (!newUser) {
+      await supabase.auth.signOut().catch(() => {});
       return { success: false, error: 'Brak przypisania do żadnego koła naukowego.' };
     }
 
@@ -1126,10 +1246,11 @@ export function AuthProvider({ children }) {
     return await changePassword(cleanEmail, p1, p2, user);
   }, [user, changePassword, checkEmailStatus]);
 
-  /** Wylogowanie */
+  /** Wylogowanie z unieważnieniem sesji serwerowej Supabase Auth oraz wyczyszczeniem danych sesyjnych */
   const logout = useCallback((noticeMessage = null) => {
     setUser(null);
     setIsAuthenticated(false);
+    supabase.auth.signOut().catch(() => {});
     if (noticeMessage && typeof noticeMessage === 'string') {
       setAuthNotice(noticeMessage);
       try {
@@ -1169,10 +1290,71 @@ export function AuthProvider({ children }) {
     lastRevalidateRef.current = now;
 
     try {
-      const cleanEmail = String(currentUser.email).toLowerCase().trim();
+      const originalEmail = String(currentUser.email).toLowerCase().trim();
+      let cleanEmail = originalEmail;
+      let activeJwtSession = null;
+      let jwtMismatchDetected = false;
+
+      // 1. Zweryfikuj aktywną sesję JWT Supabase Auth (jeśli istnieje, e-mail z podpisanego JWT jest jedynym źródłem prawdy)
+      try {
+        const { data: jwtData } = await supabase.auth.getSession();
+        if (jwtData?.session?.access_token && jwtData?.session?.user?.email) {
+          activeJwtSession = jwtData.session;
+          const jwtEmail = String(jwtData.session.user.email).toLowerCase().trim();
+          if (jwtEmail !== originalEmail) {
+            // Wykryto niezgodność localStorage względem podpisanego tokenu JWT — wymuś tożsamość z JWT
+            cleanEmail = jwtEmail;
+            jwtMismatchDetected = true;
+          }
+        }
+      } catch {}
+
       const remote = await refreshRemoteAccess(cleanEmail);
-      // Jeżeli Supabase chwilowo nie odpowiedział, zachowaj lokalny stan (ale bez wildcard dla zwykłych kont)
-      if (!remote || !remote.ok) return { valid: true, offlineFallback: true };
+      // Jeżeli wykryto niezgodność e-maila w localStorage z tokenem JWT, a pobranie uprawnień się nie powiodło — natychmiast unieważnij sesję
+      if (!remote || !remote.ok) {
+        if (jwtMismatchDetected) {
+          const msg = 'Wykryto niezgodność sesji z tokenem JWT. Zaloguj się ponownie.';
+          logout(msg);
+          return { valid: false, tampered: true, error: msg };
+        }
+        return { valid: true, offlineFallback: true };
+      }
+
+      // 2. Ochrona przed ręcznym podrobieniem crm_skn_auth_user / crm_skn_auth_session w DevTools (gdy brak sesji JWT)
+      if (!activeJwtSession && remote.password && String(remote.password).startsWith('sha256$')) {
+        const rawSession = readStorageJson('crm_skn_auth_session') || {};
+        const expectedProof = await computeSessionProof(cleanEmail, remote.password);
+        let proofValid = Boolean(rawSession.proof && expectedProof && rawSession.proof === expectedProof);
+
+        // Płynne podniesienie istniejącej legalnej sesji z tej przeglądarki (posiadającej zgodny hash w skn_user_passwords)
+        if (!proofValid) {
+          const localStored = getUserStoredPassword(cleanEmail);
+          let candidateLocalHash = null;
+          if (localStored) {
+            candidateLocalHash = localStored.startsWith('sha256$')
+              ? localStored
+              : await hashPassword(localStored, cleanEmail);
+          } else if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL && ADMIN_PASSWORD) {
+            candidateLocalHash = await hashPassword(ADMIN_PASSWORD, cleanEmail);
+          }
+
+          if (candidateLocalHash && candidateLocalHash === remote.password && expectedProof) {
+            proofValid = true;
+            try {
+              localStorage.setItem(
+                'crm_skn_auth_session',
+                JSON.stringify({ ...rawSession, email: cleanEmail, proof: expectedProof })
+              );
+            } catch {}
+          }
+        }
+
+        if (!proofValid) {
+          const msg = 'Sesja wygasła lub nie została zweryfikowana kryptograficznie. Zaloguj się ponownie.';
+          logout(msg);
+          return { valid: false, tampered: true, error: msg };
+        }
+      }
 
       // Auto-synchronizacja istniejącego lokalnego skrótu hasła (sha256$...) do Supabase SSOT,
       // aby po wyłączeniu luki requiresActivation użytkownik miał dostęp z innych urządzeń
@@ -1199,6 +1381,8 @@ export function AuthProvider({ children }) {
       const sanitizedNext = sanitizeSessionUser({
         ...currentUser,
         ...status.user,
+        authUserId: activeJwtSession?.user?.id || currentUser.authUserId || null,
+        hasSupabaseJwt: Boolean(activeJwtSession?.access_token),
         avatarUrl: currentUser.avatarUrl || '',
         loggedAt: currentUser.loggedAt || status.user.loggedAt,
       });
@@ -1214,10 +1398,12 @@ export function AuthProvider({ children }) {
       const prevRoles = JSON.stringify(currentUser.rolePerOrg || {});
       const nextRoles = JSON.stringify(sanitizedNext.rolePerOrg || {});
       const hasChanged =
+        currentUser.email !== sanitizedNext.email ||
         prevOrgs !== nextOrgs ||
         prevRoles !== nextRoles ||
         currentUser.role !== sanitizedNext.role ||
         currentUser.rbacRole !== sanitizedNext.rbacRole ||
+        Boolean(currentUser.hasSupabaseJwt) !== Boolean(sanitizedNext.hasSupabaseJwt) ||
         Boolean(currentUser.mustChangePassword) !== Boolean(sanitizedNext.mustChangePassword) ||
         currentUser.is_global_admin !== sanitizedNext.is_global_admin;
 
@@ -1230,6 +1416,56 @@ export function AuthProvider({ children }) {
       isRevalidatingRef.current = false;
     }
   }, [isAuthenticated, checkEmailStatus, logout]);
+
+  // Nasłuchiwanie zdarzeń sesji serwerowej Supabase Auth (odświeżenie tokenu JWT / wylogowanie w innej karcie)
+  useEffect(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'SIGNED_OUT') {
+        if (userRef.current?.hasSupabaseJwt) {
+          setUser(null);
+          setIsAuthenticated(false);
+          try {
+            localStorage.removeItem('crm_skn_auth_session');
+            localStorage.removeItem('crm_skn_auth_user');
+          } catch {}
+        }
+        return;
+      }
+
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user?.email) {
+        const jwtEmail = String(session.user.email).toLowerCase().trim();
+        await refreshRemoteAccess(jwtEmail);
+        const status = checkEmailStatus(jwtEmail);
+        if (!status.authorized || !status.user) {
+          await supabase.auth.signOut().catch(() => {});
+          logout(status.error || 'Brak uprawnień dostępu do systemu CRM.');
+          return;
+        }
+        const nextUser = sanitizeSessionUser({
+          ...(userRef.current?.email === jwtEmail ? userRef.current : {}),
+          ...status.user,
+          authUserId: session.user.id,
+          hasSupabaseJwt: true,
+          mustChangePassword:
+            jwtEmail === GLOBAL_SUPERADMIN_EMAIL
+              ? false
+              : Boolean(
+                  session.user.user_metadata?.must_change_password ??
+                  userRef.current?.mustChangePassword ??
+                  status.mustChangePassword
+                ),
+        });
+        if (nextUser) {
+          setUser(nextUser);
+          setIsAuthenticated(true);
+        }
+      }
+    });
+
+    return () => {
+      sub?.subscription?.unsubscribe?.();
+    };
+  }, [checkEmailStatus, logout]);
 
   useEffect(() => {
     if (!isAuthenticated || !user?.email || typeof window === 'undefined') return undefined;
