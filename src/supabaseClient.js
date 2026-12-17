@@ -72,6 +72,18 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 const _orgClientsCache = new Map();
 
 /**
+ * Zwraca access_token aktywnej sesji Supabase Auth (JWT) albo null, gdy użytkownik nie ma jeszcze sesji serwerowej.
+ */
+async function getActiveAccessToken() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Zwraca instancję klienta Supabase przypiętą do konkretnego tenanta (`x-organization-id`),
  * odporną na równoległe przełączanie organizacji oraz zapytania międzykołowe.
  */
@@ -93,6 +105,16 @@ export function getSupabaseForOrg(orgId) {
     global: {
       headers: {
         'x-organization-id': cleanOrg,
+      },
+      // Gdy istnieje sesja JWT Supabase Auth, każde zapytanie jest podpisane tokenem użytkownika (rola `authenticated`),
+      // w przeciwnym razie zachowujemy dotychczasowy klucz anon (tryb przejściowy).
+      fetch: async (url, options = {}) => {
+        const headers = new Headers(options.headers || {});
+        const token = await getActiveAccessToken();
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
+        return fetch(url, { ...options, headers });
       },
     },
   });
