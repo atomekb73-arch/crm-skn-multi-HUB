@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useId, useRef } from 'react';
 import {
   UserPlus,
   Users,
@@ -10,6 +10,9 @@ import {
   RefreshCw,
   Search,
   Lock,
+  Unlock,
+  Copy,
+  Check,
   Trash2,
   Edit3,
   CheckCircle2,
@@ -37,10 +40,11 @@ import { useAuth } from '../context/AuthContext';
 import { GLOBAL_SUPERADMIN_EMAIL } from '../services/settingsService';
 import {
   ALL_WSKZ_RBAC_ORGANIZATIONS,
-  RBAC_STARTER_PASSWORD,
   fetchRbacUsers,
   createRbacUser,
   updateRbacUser,
+  resetRbacUserPassword,
+  toggleRbacUserActive,
   deleteRbacUser,
 } from '../services/adminUsersService';
 
@@ -114,6 +118,98 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
   const [selectedClubs, setSelectedClubs] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [rowBusyEmail, setRowBusyEmail] = useState(null);
+
+  // Jednorazowe poświadczenia tymczasowe zwrócone przez serwer (/api/admin/users) lub generator CSPRNG
+  const [issuedCredentials, setIssuedCredentials] = useState(null);
+  const [copyOutcome, setCopyOutcome] = useState(null); // 'copied' | 'failed' | null
+  const [copyStatusText, setCopyStatusText] = useState('');
+  const copyTimerRef = useRef(null);
+  const lastCopyMessageRef = useRef('');
+  const tempPasswordElementId = useId();
+
+  const reportCopyOutcome = useCallback((ok) => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    setCopyOutcome(null);
+    setCopyStatusText('');
+
+    let msg = ok ? 'Skopiowano' : 'Błąd kopiowania';
+    if (msg === lastCopyMessageRef.current) {
+      msg += '\u00A0';
+    }
+    lastCopyMessageRef.current = msg;
+
+    requestAnimationFrame(() => {
+      setCopyOutcome(ok ? 'copied' : 'failed');
+      setCopyStatusText(msg);
+    });
+
+    copyTimerRef.current = setTimeout(() => {
+      setCopyOutcome(null);
+      setCopyStatusText('');
+    }, 2200);
+  }, []);
+
+  const performCopyFromTarget = useCallback(
+    async (targetEl) => {
+      const text = targetEl
+        ? targetEl.matches?.('input, textarea')
+          ? targetEl.value
+          : (targetEl.innerText || targetEl.textContent || '').trim()
+        : (issuedCredentials?.starterPassword || '').trim();
+      if (!text) return;
+
+      try {
+        await navigator.clipboard.writeText(text);
+        reportCopyOutcome(true);
+      } catch {
+        // Fallback synchroniczny dla środowisk z ograniczonym dostępem do Clipboard API
+        const prevFocus = document.activeElement;
+        const field = Object.assign(document.createElement('textarea'), { value: text });
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        let legacyOk = false;
+        try {
+          legacyOk = document.execCommand('copy');
+        } finally {
+          field.remove();
+          prevFocus?.focus?.({ preventScroll: true });
+        }
+        reportCopyOutcome(Boolean(legacyOk));
+      }
+    },
+    [issuedCredentials?.starterPassword, reportCopyOutcome]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Obsługa natywnych Invoker Commands (command="--copy" + commandfor), bez dublowania z onClick
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('CommandEvent' in window)) {
+      return undefined;
+    }
+    const onCommand = (event) => {
+      if (
+        typeof event.command === 'string' &&
+        event.command === '--copy' &&
+        event.target?.id === tempPasswordElementId
+      ) {
+        performCopyFromTarget(event.target);
+      }
+    };
+    document.addEventListener('command', onCommand, true);
+    return () => document.removeEventListener('command', onCommand, true);
+  }, [tempPasswordElementId, performCopyFromTarget]);
 
   const clubMap = useMemo(() => {
     const map = new Map();
@@ -225,11 +321,19 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
         await loadUsers();
       }
 
+      if (!editingEmail && res?.starterPassword) {
+        setIssuedCredentials({
+          email: cleanEmail,
+          starterPassword: res.starterPassword,
+          mode: 'created',
+        });
+      }
+
       setFeedback({
         type: 'success',
         text: editingEmail
           ? `Zaktualizowano uprawnienia dla ${editingEmail}.`
-          : `Utworzono konto ${cleanEmail} z hasłem startowym "${RBAC_STARTER_PASSWORD}".`,
+          : `Utworzono konto ${cleanEmail}. Skopiuj jednorazowe hasło tymczasowe poniżej.`,
       });
       resetForm();
       onPermissionsChanged?.();
@@ -240,6 +344,79 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
       });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (u) => {
+    if (!isAuthorizedSuperadmin || !u || u.isProtected || u.email === GLOBAL_SUPERADMIN_EMAIL) return;
+    const confirmed = window.confirm(
+      `Czy wygenerować nowe jednorazowe hasło tymczasowe dla użytkownika ${u.email}? Dotychczasowe hasło przestanie działać.`
+    );
+    if (!confirmed) return;
+
+    setFeedback(null);
+    setRowBusyEmail(u.email);
+    try {
+      const res = await resetRbacUserPassword({ actorEmail, email: u.email });
+      if (Array.isArray(res?.users)) setUsers(res.users);
+      else await loadUsers();
+
+      if (res?.starterPassword) {
+        setIssuedCredentials({
+          email: u.email,
+          starterPassword: res.starterPassword,
+          mode: 'reset',
+        });
+      }
+      setFeedback({
+        type: 'success',
+        text: `Zresetowano hasło dla ${u.email}. Przekaż użytkownikowi nowe jednorazowe hasło tymczasowe.`,
+      });
+      onPermissionsChanged?.();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || `Błąd resetowania hasła dla ${u.email}.`,
+      });
+    } finally {
+      setRowBusyEmail(null);
+    }
+  };
+
+  const handleToggleActive = async (u) => {
+    if (!isAuthorizedSuperadmin || !u || u.isProtected || u.email === GLOBAL_SUPERADMIN_EMAIL) return;
+    const nextActive = !u.isActive;
+    if (!nextActive) {
+      const confirmed = window.confirm(
+        `Czy zablokować dostęp do systemu CRM dla użytkownika ${u.email}?`
+      );
+      if (!confirmed) return;
+    }
+
+    setFeedback(null);
+    setRowBusyEmail(u.email);
+    try {
+      const res = await toggleRbacUserActive({
+        actorEmail,
+        email: u.email,
+        isActive: nextActive,
+      });
+      if (Array.isArray(res?.users)) setUsers(res.users);
+      else await loadUsers();
+      setFeedback({
+        type: 'success',
+        text: nextActive
+          ? `Odblokowano konto użytkownika ${u.email}.`
+          : `Zablokowano konto użytkownika ${u.email}.`,
+      });
+      onPermissionsChanged?.();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || `Błąd zmiany statusu konta ${u.email}.`,
+      });
+    } finally {
+      setRowBusyEmail(null);
     }
   };
 
@@ -365,6 +542,78 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
         </div>
       )}
 
+      {/* Jednorazowa karta wygenerowanego hasła tymczasowego (CSPRNG) z dostępnym przyciskiem kopiowania */}
+      {issuedCredentials?.starterPassword && (
+        <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50/90 text-amber-950 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+              <KeyRound size={15} className="text-amber-600 shrink-0" />
+              <span>
+                {issuedCredentials.mode === 'reset'
+                  ? `Nowe jednorazowe hasło tymczasowe dla ${issuedCredentials.email}`
+                  : `Jednorazowe hasło startowe dla ${issuedCredentials.email}`}
+              </span>
+            </div>
+            <p className="text-[11px] text-amber-800">
+              Skopiuj i przekaż je użytkownikowi bezpiecznym kanałem — po zamknięciu tego komunikatu hasło nie będzie już widoczne w jawnym tekście.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <code
+              id={tempPasswordElementId}
+              className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 font-mono text-xs font-bold text-slate-900 tracking-wide select-all"
+            >
+              {issuedCredentials.starterPassword}
+            </code>
+
+            <span className="relative inline-flex items-center">
+              <button
+                type="button"
+                {...({ command: '--copy', commandfor: tempPasswordElementId })}
+                {...(copyOutcome === 'copied' ? { 'data-copied': '' } : {})}
+                {...(copyOutcome === 'failed' ? { 'data-failed': '' } : {})}
+                onClick={() => {
+                  if (typeof window !== 'undefined' && !('CommandEvent' in window)) {
+                    const target = document.getElementById(tempPasswordElementId);
+                    performCopyFromTarget(target);
+                  }
+                }}
+                className="min-w-6 min-h-6 px-3 py-1.5 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {copyOutcome === 'copied' ? (
+                  <Check size={14} aria-hidden="true" className="text-emerald-300 shrink-0" />
+                ) : (
+                  <Copy size={14} aria-hidden="true" className="shrink-0" />
+                )}
+                <span>Kopiuj hasło</span>
+              </button>
+              <span
+                role="status"
+                className={`ml-2 text-[11px] font-bold transition-opacity duration-150 ${
+                  copyOutcome
+                    ? copyOutcome === 'copied'
+                      ? 'opacity-100 text-emerald-800'
+                      : 'opacity-100 text-rose-700'
+                    : 'opacity-0 pointer-events-none select-none'
+                }`}
+              >
+                {copyStatusText}
+              </span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setIssuedCredentials(null)}
+              title="Ukryj hasło tymczasowe"
+              aria-label="Ukryj hasło tymczasowe"
+              className="min-w-6 min-h-6 p-1.5 rounded-lg hover:bg-amber-200/60 text-amber-800 cursor-pointer"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
       {/* ── Główny układ 3-kolumnowy (asymetryczny na desktopie, 1-kolumnowy na mobile/tablet) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(360px,1.35fr)_340px_minmax(520px,1.95fr)] xl:grid-cols-[minmax(400px,1.35fr)_340px_minmax(620px,2.05fr)] gap-6 items-start">
         {/* LEWA KOLUMNA: Przypisane Koła */}
@@ -468,27 +717,25 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
               </div>
             </div>
 
-            {editingEmail && (
-              <div className="mt-3">
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  ROLA W SYSTEMIE
-                </label>
-                <select
-                  value={formRole}
-                  onChange={(e) => setFormRole(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 text-slate-700 bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                >
-                  <option value="user">User — użytkownik przypisanych kół</option>
-                  <option value="admin">Admin — administrator przypisanych kół</option>
-                </select>
-              </div>
-            )}
+            <div className="mt-3">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                ROLA W SYSTEMIE
+              </label>
+              <select
+                value={formRole}
+                onChange={(e) => setFormRole(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 text-slate-700 bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+              >
+                <option value="user">User — użytkownik przypisanych kół (odczyt)</option>
+                <option value="admin">Admin — administrator przypisanych kół</option>
+              </select>
+            </div>
 
             {!editingEmail && (
               <div className="mt-4 p-3 rounded-xl bg-amber-50/80 border border-amber-200/80 text-amber-800 flex items-start gap-2">
                 <Info size={15} className="shrink-0 text-amber-600 mt-0.5" />
                 <p className="text-xs leading-relaxed">
-                  Hasło startowe: <strong className="font-bold">{RBAC_STARTER_PASSWORD}</strong>. Zmiana hasła wymagana przy 1. logowaniu.
+                  Po utworzeniu konta serwer wygeneruje <strong className="font-bold">jednorazowe hasło tymczasowe</strong>. Zmiana hasła na własne jest wymuszona przy 1. logowaniu.
                 </p>
               </div>
             )}
@@ -671,19 +918,51 @@ export default function AdminPanelPage({ onPermissionsChanged, onClose, onOpenAu
                             <div className="inline-flex items-center gap-1 justify-end">
                               <button
                                 type="button"
-                                onClick={() => handleStartEdit(u)}
-                                title="Edytuj użytkownika"
-                                className="p-1 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                                disabled={rowBusyEmail === u.email}
+                                onClick={() => handleResetPassword(u)}
+                                title="Wygeneruj nowe jednorazowe hasło tymczasowe"
+                                aria-label={`Zresetuj hasło dla ${u.email}`}
+                                className="min-w-6 min-h-6 p-1 text-slate-400 hover:text-amber-600 transition cursor-pointer disabled:opacity-40"
                               >
-                                <Edit3 size={14} />
+                                <KeyRound size={14} aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
+                                disabled={rowBusyEmail === u.email}
+                                onClick={() => handleToggleActive(u)}
+                                title={u.isActive ? 'Zablokuj konto użytkownika' : 'Odblokuj konto użytkownika'}
+                                aria-label={u.isActive ? `Zablokuj konto ${u.email}` : `Odblokuj konto ${u.email}`}
+                                className={`min-w-6 min-h-6 p-1 transition cursor-pointer disabled:opacity-40 ${
+                                  u.isActive
+                                    ? 'text-slate-400 hover:text-amber-700'
+                                    : 'text-rose-500 hover:text-emerald-600'
+                                }`}
+                              >
+                                {u.isActive ? (
+                                  <Lock size={14} aria-hidden="true" />
+                                ) : (
+                                  <Unlock size={14} aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={rowBusyEmail === u.email}
+                                onClick={() => handleStartEdit(u)}
+                                title="Edytuj użytkownika"
+                                aria-label={`Edytuj użytkownika ${u.email}`}
+                                className="min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-600 transition cursor-pointer disabled:opacity-40"
+                              >
+                                <Edit3 size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={rowBusyEmail === u.email}
                                 onClick={() => handleDeleteUser(u)}
                                 title="Usuń użytkownika"
-                                className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                                aria-label={`Usuń użytkownika ${u.email}`}
+                                className="min-w-6 min-h-6 p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer disabled:opacity-40"
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={14} aria-hidden="true" />
                               </button>
                             </div>
                           )}

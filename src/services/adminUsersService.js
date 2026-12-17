@@ -1,10 +1,109 @@
 import { supabase, getSupabaseForOrg } from '../supabaseClient.js';
+import { hashPassword } from '../utils/crypto.js';
 import {
   GLOBAL_SUPERADMIN_EMAIL,
   normalizeOrgId,
 } from './settingsService.js';
 
-export const RBAC_STARTER_PASSWORD = 'Start2026!';
+const CLIENT_PWD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const CLIENT_PWD_LOWER = 'abcdefghijkmnopqrstuvwxyz';
+const CLIENT_PWD_DIGITS = '23456789';
+const CLIENT_PWD_SPECIAL = '!@#$%*';
+const CLIENT_PWD_ALL = CLIENT_PWD_UPPER + CLIENT_PWD_LOWER + CLIENT_PWD_DIGITS;
+
+function csprngIndex(maxExclusive) {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    do {
+      crypto.getRandomValues(buf);
+    } while (buf[0] >= limit);
+    return buf[0] % maxExclusive;
+  }
+  throw new Error('Brak bezpiecznego generatora kryptograficznego Web Crypto API w przeglądarce.');
+}
+
+/**
+ * Generuje kryptograficznie losowe, jednorazowe hasło tymczasowe po stronie klienta
+ * (wykorzystywane wyłącznie w trybie przejściowym, gdy brak jeszcze sesji JWT dla /api/admin/users).
+ */
+export function generateClientTemporaryPassword() {
+  const chars = [
+    CLIENT_PWD_UPPER[csprngIndex(CLIENT_PWD_UPPER.length)],
+    CLIENT_PWD_LOWER[csprngIndex(CLIENT_PWD_LOWER.length)],
+    CLIENT_PWD_DIGITS[csprngIndex(CLIENT_PWD_DIGITS.length)],
+    CLIENT_PWD_SPECIAL[csprngIndex(CLIENT_PWD_SPECIAL.length)],
+  ];
+  for (let i = 0; i < 10; i += 1) {
+    chars.push(CLIENT_PWD_ALL[csprngIndex(CLIENT_PWD_ALL.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = csprngIndex(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return `${chars.slice(0, 5).join('')}-${chars.slice(5, 10).join('')}-${chars.slice(10).join('')}`;
+}
+
+async function getSuperadminBearerToken() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wywołuje zabezpieczony endpoint serwerowy /api/admin/users z tokenem Bearer JWT.
+ * Zwraca { handled: true, data } jeśli sesja Supabase Auth JWT jest aktywna i endpoint dostępny.
+ * Gdy użytkownik nie ma jeszcze sesji Supabase Auth (tryb przejściowy przed Krokiem 2)
+ * albo w lokalnym Vite dev endpoint zwraca 404, zwraca { handled: false }.
+ */
+async function callAdminUsersApi(method, payload = null) {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return { handled: false };
+  }
+  const token = await getSuperadminBearerToken();
+  if (!token) {
+    return { handled: false };
+  }
+
+  let response;
+  try {
+    response = await fetch('/api/admin/users', {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      ...(payload && method !== 'GET' ? { body: JSON.stringify(payload) } : {}),
+    });
+  } catch {
+    // Brak połączenia z lokalnym serwerem API (np. czysty Vite dev)
+    return { handled: false };
+  }
+
+  if (response.status === 404) {
+    return { handled: false };
+  }
+
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      json?.error || `Błąd serwera administracyjnego RBAC (HTTP ${response.status}).`
+    );
+  }
+
+  return { handled: true, data: json };
+}
 
 export const ALL_WSKZ_RBAC_ORGANIZATIONS = [
   {
@@ -267,6 +366,16 @@ async function writeOrgSettingsRow(orgId, nextSettings, existingRowId = null) {
  * gwarantując 100% zgodność pomiędzy "Panel Administratora (RBAC)" a "Audyt & Kill Switch".
  */
 export async function fetchRbacUsers() {
+  const apiRes = await callAdminUsersApi('GET');
+  if (apiRes.handled && apiRes.data && Array.isArray(apiRes.data.users)) {
+    return {
+      users: apiRes.data.users,
+      dbTablesReady: Boolean(apiRes.data.dbTablesReady),
+      serviceRoleConfigured: Boolean(apiRes.data.serviceRoleConfigured),
+      fallbackMode: false,
+    };
+  }
+
   const usersMap = new Map();
 
   const [orgSettingsRes, membershipsRes] = await Promise.all([
@@ -359,8 +468,10 @@ export async function fetchRbacUsers() {
       const mustChange = isProtected
         ? false
         : reg?.mustChangePassword !== undefined
-          ? Boolean(reg.mustChangePassword) && !passwordHashByEmail.has(email)
-          : Boolean(hasFirstLogin);
+          ? Boolean(reg.mustChangePassword)
+          : hasFirstLogin !== undefined
+            ? Boolean(hasFirstLogin)
+            : !passwordHashByEmail.has(email);
 
       usersMap.set(email, {
         id: reg?.id || `rbac-${email}`,
@@ -571,6 +682,7 @@ async function syncRbacUserToOrganizationSettings({
   clubs,
   isActive = true,
   resetStarterPassword = false,
+  starterHash = null,
 }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || cleanEmail === GLOBAL_SUPERADMIN_EMAIL) return;
@@ -599,12 +711,14 @@ async function syncRbacUserToOrganizationSettings({
 
     const prevEntry = registry[cleanEmail] || {};
     registry[cleanEmail] = {
+      ...prevEntry,
       id: prevEntry.id || `rbac-${cleanEmail}`,
       email: cleanEmail,
       name: displayName,
       role: cleanRole,
       clubs: cleanClubs,
       isActive: Boolean(isActive && cleanClubs.length > 0),
+      ...(starterHash ? { passwordHash: starterHash } : {}),
       mustChangePassword: resetStarterPassword
         ? true
         : prevEntry.mustChangePassword !== undefined
@@ -690,11 +804,16 @@ async function syncRbacUserToOrganizationSettings({
         flMap[cleanEmail] = true;
         settings.user_first_login_status = flMap;
 
-        if (settings.user_passwords && typeof settings.user_passwords === 'object') {
-          const pwdMap = { ...settings.user_passwords };
+        const pwdMap =
+          settings.user_passwords && typeof settings.user_passwords === 'object'
+            ? { ...settings.user_passwords }
+            : {};
+        if (starterHash) {
+          pwdMap[cleanEmail] = starterHash;
+        } else {
           delete pwdMap[cleanEmail];
-          settings.user_passwords = pwdMap;
         }
+        settings.user_passwords = pwdMap;
       }
 
       await writeOrgSettingsRow(orgId, settings, row?.id);
@@ -718,6 +837,19 @@ export async function createRbacUser({ actorEmail, name, email, role, clubs }) {
   }
   const cleanRole = normalizeRbacRole(role, cleanEmail);
 
+  const apiRes = await callAdminUsersApi('POST', {
+    email: cleanEmail,
+    name,
+    role: cleanRole,
+    clubs: cleanClubs,
+  });
+  if (apiRes.handled && apiRes.data) {
+    return apiRes.data;
+  }
+
+  const starterPassword = generateClientTemporaryPassword();
+  const starterHash = await hashPassword(starterPassword, cleanEmail);
+
   await syncRbacUserToOrganizationSettings({
     actorEmail,
     email: cleanEmail,
@@ -726,9 +858,14 @@ export async function createRbacUser({ actorEmail, name, email, role, clubs }) {
     clubs: cleanClubs,
     isActive: true,
     resetStarterPassword: true,
+    starterHash,
   });
 
-  return await fetchRbacUsers(actorEmail);
+  const listResult = await fetchRbacUsers(actorEmail);
+  return {
+    ...listResult,
+    starterPassword,
+  };
 }
 
 export async function updateRbacUser({ actorEmail, email, name, role, clubs, isActive }) {
@@ -744,6 +881,18 @@ export async function updateRbacUser({ actorEmail, email, name, role, clubs, isA
     throw new Error('Użytkownik musi mieć przypisane co najmniej jedno koło naukowe.');
   }
   const cleanRole = normalizeRbacRole(role, cleanEmail);
+
+  const apiRes = await callAdminUsersApi('PUT', {
+    action: 'update',
+    email: cleanEmail,
+    name,
+    role: cleanRole,
+    clubs: cleanClubs,
+    ...(isActive !== undefined ? { isActive: Boolean(isActive) } : {}),
+  });
+  if (apiRes.handled && apiRes.data) {
+    return apiRes.data;
+  }
 
   await syncRbacUserToOrganizationSettings({
     actorEmail,
@@ -764,6 +913,17 @@ export async function resetRbacUserPassword({ actorEmail, email }) {
     throw new Error('Nie można zresetować hasła dla tego konta.');
   }
 
+  const apiRes = await callAdminUsersApi('PUT', {
+    action: 'reset_password',
+    email: cleanEmail,
+  });
+  if (apiRes.handled && apiRes.data) {
+    return apiRes.data;
+  }
+
+  const starterPassword = generateClientTemporaryPassword();
+  const starterHash = await hashPassword(starterPassword, cleanEmail);
+
   for (const orgId of ACTIVE_CRM_ORG_IDS) {
     try {
       const { row, settings } = await readOrgSettingsRow(orgId);
@@ -774,11 +934,12 @@ export async function resetRbacUserPassword({ actorEmail, email }) {
       flMap[cleanEmail] = true;
       settings.user_first_login_status = flMap;
 
-      if (settings.user_passwords && typeof settings.user_passwords === 'object') {
-        const pwdMap = { ...settings.user_passwords };
-        delete pwdMap[cleanEmail];
-        settings.user_passwords = pwdMap;
-      }
+      const pwdMap =
+        settings.user_passwords && typeof settings.user_passwords === 'object'
+          ? { ...settings.user_passwords }
+          : {};
+      pwdMap[cleanEmail] = starterHash;
+      settings.user_passwords = pwdMap;
 
       if (
         orgId === REGISTRY_HOST_ORG_ID &&
@@ -789,6 +950,7 @@ export async function resetRbacUserPassword({ actorEmail, email }) {
           ...settings.rbac_users_registry,
           [cleanEmail]: {
             ...settings.rbac_users_registry[cleanEmail],
+            passwordHash: starterHash,
             mustChangePassword: true,
             updatedAt: new Date().toISOString(),
           },
@@ -801,13 +963,26 @@ export async function resetRbacUserPassword({ actorEmail, email }) {
     }
   }
 
-  return await fetchRbacUsers(actorEmail);
+  const listResult = await fetchRbacUsers(actorEmail);
+  return {
+    ...listResult,
+    starterPassword,
+  };
 }
 
 export async function toggleRbacUserActive({ actorEmail, email, isActive }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || cleanEmail === GLOBAL_SUPERADMIN_EMAIL) {
     throw new Error('Konto Superadministratora jest chronione.');
+  }
+
+  const apiRes = await callAdminUsersApi('PUT', {
+    action: 'toggle_active',
+    email: cleanEmail,
+    isActive: Boolean(isActive),
+  });
+  if (apiRes.handled && apiRes.data) {
+    return apiRes.data;
   }
 
   const current = await fetchRbacUsers(actorEmail);
@@ -834,6 +1009,11 @@ export async function deleteRbacUser({ actorEmail, email }) {
   }
   if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) {
     throw new Error('Konto Superadministratora jest chronione i nie może zostać usunięte.');
+  }
+
+  const apiRes = await callAdminUsersApi('DELETE', { email: cleanEmail });
+  if (apiRes.handled && apiRes.data) {
+    return apiRes.data;
   }
 
   const nowIso = new Date().toISOString();
@@ -974,12 +1154,18 @@ export async function fetchRbacLoginProfile(email) {
 
     if (regEntry) {
       const clubs = sanitizeClubs(regEntry.clubs || [], cleanEmail);
+      const mustChangeFlag =
+        regEntry.mustChangePassword !== undefined
+          ? Boolean(regEntry.mustChangePassword)
+          : mustChange
+            ? true
+            : !hasCustomPassword;
       return {
         id: regEntry.id || `rbac-${cleanEmail}`,
         email: cleanEmail,
         name: regEntry.name || cleanEmail.split('@')[0],
         role: normalizeRbacRole(regEntry.role, cleanEmail),
-        mustChangePassword: hasCustomPassword ? false : Boolean(regEntry.mustChangePassword || mustChange),
+        mustChangePassword: mustChangeFlag,
         isActive: regEntry.isActive !== false && clubs.length > 0,
         clubs,
       };
@@ -1056,6 +1242,7 @@ export async function syncRbacPasswordChangeInDb(email, newPasswordHash) {
         ...settings.rbac_users_registry,
         [cleanEmail]: {
           ...settings.rbac_users_registry[cleanEmail],
+          passwordHash: newPasswordHash,
           mustChangePassword: false,
           updatedAt: new Date().toISOString(),
         },

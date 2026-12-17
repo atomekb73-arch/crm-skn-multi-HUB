@@ -316,14 +316,19 @@ function parseBody(req) {
   return req.body;
 }
 
-async function syncMembershipAndSettings(client, hasServiceRole, { email, name, role, clubs, isActive, resetStarterPassword }) {
+async function syncMembershipAndSettings(
+  client,
+  hasServiceRole,
+  { email, name, role, clubs, isActive, resetStarterPassword, starterHash = null, isDeleted = false }
+) {
   if (!client || !email) return;
   const cleanEmail = email.trim().toLowerCase();
   if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) return;
 
   const isClubAdmin = role === 'admin';
   const legacyRole = isClubAdmin ? 'CLUB_ADMIN' : 'VIEWER';
-  const legacyRoleLabel = isClubAdmin ? 'Administrator koła' : 'Użytkownik koła';
+  const legacyRoleLabel = isClubAdmin ? 'Administrator koła' : 'Członek zarządu (Odczyt)';
+  const nowIso = new Date().toISOString();
 
   // 1. Synchronizacja club_memberships (tylko gdy skonfigurowany jest SUPABASE_SERVICE_ROLE_KEY, bo anon ma REVOKE na zapis)
   if (hasServiceRole) {
@@ -403,17 +408,86 @@ async function syncMembershipAndSettings(client, hasServiceRole, { email, name, 
         ...(currentSettings.user_first_login_status || {}),
         [cleanEmail]: true,
       };
-      if (currentSettings.user_passwords && typeof currentSettings.user_passwords === 'object') {
-        const pwdMap = { ...currentSettings.user_passwords };
+      const pwdMap =
+        currentSettings.user_passwords && typeof currentSettings.user_passwords === 'object'
+          ? { ...currentSettings.user_passwords }
+          : {};
+      if (starterHash) {
+        pwdMap[cleanEmail] = starterHash;
+      } else {
         delete pwdMap[cleanEmail];
-        currentSettings.user_passwords = pwdMap;
       }
+      currentSettings.user_passwords = pwdMap;
+    }
+
+    // Synchronizuj revoked_access dla spójności z macierzą Kill Switch
+    const revokedMap =
+      currentSettings.revoked_access && typeof currentSettings.revoked_access === 'object' && !Array.isArray(currentSettings.revoked_access)
+        ? { ...currentSettings.revoked_access }
+        : {};
+    if (assigned && isActive && !isDeleted) {
+      delete revokedMap[cleanEmail];
+    } else {
+      revokedMap[cleanEmail] = {
+        email: cleanEmail,
+        name: name || cleanEmail.split('@')[0],
+        active: false,
+        revokedAt: nowIso,
+        revokedBy: GLOBAL_SUPERADMIN_EMAIL,
+        reason: isDeleted ? 'RBAC_DELETED' : 'RBAC_UNASSIGNED',
+      };
+    }
+    currentSettings.revoked_access = revokedMap;
+
+    // Synchronizuj główny rejestr RBAC w kole hostującym (skn_seksuologii)
+    if (clubId === 'skn_seksuologii') {
+      const registry =
+        currentSettings.rbac_users_registry && typeof currentSettings.rbac_users_registry === 'object'
+          ? { ...currentSettings.rbac_users_registry }
+          : {};
+      const deletedMap =
+        currentSettings.rbac_deleted_users && typeof currentSettings.rbac_deleted_users === 'object' && !Array.isArray(currentSettings.rbac_deleted_users)
+          ? { ...currentSettings.rbac_deleted_users }
+          : {};
+
+      if (isDeleted) {
+        delete registry[cleanEmail];
+        deletedMap[cleanEmail] = {
+          email: cleanEmail,
+          deleted: true,
+          deletedAt: nowIso,
+          deletedBy: GLOBAL_SUPERADMIN_EMAIL,
+        };
+      } else {
+        delete deletedMap[cleanEmail];
+        const prevEntry = registry[cleanEmail] || {};
+        registry[cleanEmail] = {
+          ...prevEntry,
+          id: prevEntry.id || `rbac-${cleanEmail}`,
+          email: cleanEmail,
+          name: name || prevEntry.name || cleanEmail.split('@')[0],
+          role,
+          clubs,
+          isActive: Boolean(isActive && clubs.length > 0),
+          ...(starterHash ? { passwordHash: starterHash } : {}),
+          mustChangePassword: resetStarterPassword
+            ? true
+            : prevEntry.mustChangePassword !== undefined
+              ? Boolean(prevEntry.mustChangePassword)
+              : false,
+          updatedAt: nowIso,
+          updatedBy: GLOBAL_SUPERADMIN_EMAIL,
+        };
+      }
+
+      currentSettings.rbac_users_registry = registry;
+      currentSettings.rbac_deleted_users = deletedMap;
     }
 
     if (row?.id) {
       await client
         .from('organization_settings')
-        .update({ settings: currentSettings, updated_at: new Date().toISOString() })
+        .update({ settings: currentSettings, updated_at: nowIso })
         .eq('id', row.id);
     }
   }
@@ -755,6 +829,7 @@ export default async function handler(req, res) {
         clubs,
         isActive: true,
         resetStarterPassword: true,
+        starterHash,
       });
 
       const listResult = await listUsers(db, hasServiceRole);
@@ -863,10 +938,26 @@ export default async function handler(req, res) {
             ...(currentSettings.user_first_login_status || {}),
             [email]: true,
           };
-          if (currentSettings.user_passwords && typeof currentSettings.user_passwords === 'object') {
-            const pwdMap = { ...currentSettings.user_passwords };
-            delete pwdMap[email];
-            currentSettings.user_passwords = pwdMap;
+          const pwdMap =
+            currentSettings.user_passwords && typeof currentSettings.user_passwords === 'object'
+              ? { ...currentSettings.user_passwords }
+              : {};
+          pwdMap[email] = starterHash;
+          currentSettings.user_passwords = pwdMap;
+          if (
+            clubId === 'skn_seksuologii' &&
+            currentSettings.rbac_users_registry &&
+            currentSettings.rbac_users_registry[email]
+          ) {
+            currentSettings.rbac_users_registry = {
+              ...currentSettings.rbac_users_registry,
+              [email]: {
+                ...currentSettings.rbac_users_registry[email],
+                passwordHash: starterHash,
+                mustChangePassword: true,
+                updatedAt: new Date().toISOString(),
+              },
+            };
           }
           await db
             .from('organization_settings')
@@ -1010,6 +1101,7 @@ export default async function handler(req, res) {
         clubs: [],
         isActive: false,
         resetStarterPassword: false,
+        isDeleted: true,
       });
 
       const listResult = await listUsers(db, hasServiceRole);
