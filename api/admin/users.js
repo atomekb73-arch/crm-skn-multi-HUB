@@ -1,8 +1,55 @@
+import { randomInt } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../../src/utils/crypto.js';
 
 const GLOBAL_SUPERADMIN_EMAIL = 'atomekb73@gmail.com';
-const STARTER_PASSWORD = process.env.CRM_STARTER_PASSWORD || 'Start2026!';
+
+const TEMP_PWD_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const TEMP_PWD_LOWER = 'abcdefghijkmnopqrstuvwxyz';
+const TEMP_PWD_DIGITS = '23456789';
+const TEMP_PWD_SPECIAL = '!@#$%*';
+const TEMP_PWD_ALL = TEMP_PWD_UPPER + TEMP_PWD_LOWER + TEMP_PWD_DIGITS;
+
+function pickRandomChar(alphabet) {
+  return alphabet[randomInt(0, alphabet.length)];
+}
+
+/**
+ * Generuje kryptograficznie losowe, jednorazowe hasło tymczasowe (CSPRNG)
+ * zawierające wielkie i małe litery, cyfry oraz znak specjalny (bez znaków mylących 0/O/1/l/I).
+ */
+export function generateTemporaryPassword() {
+  const chars = [
+    pickRandomChar(TEMP_PWD_UPPER),
+    pickRandomChar(TEMP_PWD_LOWER),
+    pickRandomChar(TEMP_PWD_DIGITS),
+    pickRandomChar(TEMP_PWD_SPECIAL),
+  ];
+  for (let i = 0; i < 10; i += 1) {
+    chars.push(pickRandomChar(TEMP_PWD_ALL));
+  }
+  // Tasowanie algorytmem Fisher-Yates z użyciem CSPRNG (randomInt)
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(0, i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return `${chars.slice(0, 5).join('')}-${chars.slice(5, 10).join('')}-${chars.slice(10).join('')}`;
+}
+
+/**
+ * Zwraca hasło startowe z tajnej zmiennej serwerowej CRM_STARTER_PASSWORD (jeśli ustawiona, min. 8 znaków)
+ * lub generuje unikalne, kryptograficznie losowe hasło jednorazowe. Brak jakichkolwiek haseł zaszytych w kodzie.
+ */
+export function resolveStarterPassword() {
+  const configured = String(process.env.CRM_STARTER_PASSWORD || '').trim();
+  if (configured.length >= 8) {
+    return configured;
+  }
+  return generateTemporaryPassword();
+}
+
 const PRODUCTION_CLUB_IDS = [
   'biuro_dziekana',
   'samorzad_studencki',
@@ -21,7 +68,9 @@ const PRODUCTION_CLUB_IDS = [
   'skn_krytycznego_myslenia',
   'skn_reklamy_pr',
   'skn_startupow',
+  'skn_dzieci_i_mlodziezy',
 ];
+const ACTIVE_CRM_ORGS = ['skn_seksuologii', 'uzaleznienia', 'psychoonkologia', 'skn_dzieci_i_mlodziezy'];
 const VALID_ROLES = ['superadmin', 'admin', 'user'];
 
 function normalizeOrgId(raw) {
@@ -319,8 +368,7 @@ async function syncMembershipAndSettings(client, hasServiceRole, { email, name, 
   }
 
   // 2. Synchronizacja organization_settings (kolumna JSONB settings)
-  const activeCrmOrgs = ['skn_seksuologii', 'uzaleznienia', 'psychoonkologia'];
-  for (const clubId of activeCrmOrgs) {
+  for (const clubId of ACTIVE_CRM_ORGS) {
     const assigned = clubs.includes(clubId);
     const { data: rows } = await client
       .from('organization_settings')
@@ -633,15 +681,17 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Przypisz użytkownikowi co najmniej jedno koło naukowe.' });
       }
 
-      const starterHash = await hashPassword(STARTER_PASSWORD, email);
+      const starterPassword = resolveStarterPassword();
+      const starterHash = await hashPassword(starterPassword, email);
       let authUserId = null;
 
       if (adminClient) {
         const { data: createdAuth, error: authError } = await adminClient.auth.admin.createUser({
           email,
-          password: STARTER_PASSWORD,
+          password: starterPassword,
           email_confirm: true,
-          user_metadata: { name, role, must_change_password: true },
+          app_metadata: { role, clubs },
+          user_metadata: { name, must_change_password: true },
         });
         if (!authError && createdAuth?.user?.id) {
           authUserId = createdAuth.user.id;
@@ -653,9 +703,10 @@ export default async function handler(req, res) {
           if (matched?.id) {
             authUserId = matched.id;
             await adminClient.auth.admin.updateUserById(authUserId, {
-              password: STARTER_PASSWORD,
+              password: starterPassword,
               ban_duration: 'none',
-              user_metadata: { name, role, must_change_password: true },
+              app_metadata: { role, clubs },
+              user_metadata: { name, must_change_password: true },
             });
           }
         }
@@ -709,7 +760,7 @@ export default async function handler(req, res) {
       const listResult = await listUsers(db, hasServiceRole);
       return res.status(201).json({
         success: true,
-        starterPassword: STARTER_PASSWORD,
+        starterPassword,
         user: listResult.users.find((u) => u.email === email) || {
           email,
           name,
@@ -742,21 +793,54 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       if (action === 'reset_password') {
-        const starterHash = await hashPassword(STARTER_PASSWORD, email);
-        if (adminClient && existingProfile?.auth_user_id) {
-          await adminClient.auth.admin.updateUserById(existingProfile.auth_user_id, {
-            password: STARTER_PASSWORD,
-            user_metadata: {
-              name: existingProfile.name,
-              role: existingProfile.role,
-              must_change_password: true,
-            },
-          });
+        const starterPassword = resolveStarterPassword();
+        const starterHash = await hashPassword(starterPassword, email);
+        let resolvedAuthUserId = existingProfile?.auth_user_id || null;
+
+        if (adminClient) {
+          if (!resolvedAuthUserId) {
+            const { data: listData } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
+            const matched = (listData?.users || []).find(
+              (u) => String(u.email || '').toLowerCase() === email
+            );
+            if (matched?.id) {
+              resolvedAuthUserId = matched.id;
+            }
+          }
+
+          if (resolvedAuthUserId) {
+            await adminClient.auth.admin.updateUserById(resolvedAuthUserId, {
+              password: starterPassword,
+              app_metadata: {
+                role: existingProfile?.role || 'user',
+              },
+              user_metadata: {
+                name: existingProfile?.name || email.split('@')[0],
+                must_change_password: true,
+              },
+            });
+          } else {
+            const { data: createdAuth } = await adminClient.auth.admin.createUser({
+              email,
+              password: starterPassword,
+              email_confirm: true,
+              app_metadata: { role: existingProfile?.role || 'user' },
+              user_metadata: {
+                name: existingProfile?.name || email.split('@')[0],
+                must_change_password: true,
+              },
+            });
+            if (createdAuth?.user?.id) {
+              resolvedAuthUserId = createdAuth.user.id;
+            }
+          }
         }
+
         if (existingProfile?.id) {
           await db
             .from('user_profiles')
             .update({
+              ...(resolvedAuthUserId ? { auth_user_id: resolvedAuthUserId } : {}),
               password_hash: starterHash,
               must_change_password: true,
               updated_at: new Date().toISOString(),
@@ -765,8 +849,7 @@ export default async function handler(req, res) {
         }
 
         // Wyzeruj hasło i przywróć wymuszenie zmiany w organization_settings (kolumna JSONB settings)
-        const activeCrmOrgs = ['skn_seksuologii', 'uzaleznienia', 'psychoonkologia'];
-        for (const clubId of activeCrmOrgs) {
+        for (const clubId of ACTIVE_CRM_ORGS) {
           const { data: rows } = await db
             .from('organization_settings')
             .select('id, organization_id, settings')
@@ -794,7 +877,8 @@ export default async function handler(req, res) {
         const listResult = await listUsers(db, hasServiceRole);
         return res.status(200).json({
           success: true,
-          message: `Hasło dla ${email} zostało zresetowane do hasła startowego.`,
+          starterPassword,
+          message: `Wygenerowano nowe tymczasowe hasło startowe dla ${email}.`,
           users: listResult.users,
         });
       }
