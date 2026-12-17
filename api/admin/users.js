@@ -80,7 +80,7 @@ function setCors(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Actor-Email, X-Admin-Email'
+    'Content-Type, Authorization'
   );
   res.setHeader('Cache-Control', 'no-store');
 }
@@ -118,45 +118,59 @@ function getSupabaseClients() {
 }
 
 async function authorizeSuperadmin(req, client) {
-  const authHeader = String(req.headers?.authorization || '').trim();
-  const actorHeader = String(
-    req.headers?.['x-actor-email'] || req.headers?.['x-admin-email'] || ''
-  )
-    .trim()
-    .toLowerCase();
-
-  if (authHeader.toLowerCase().startsWith('bearer ') && client) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      try {
-        const { data, error } = await client.auth.getUser(token);
-        if (error || !data?.user?.email) {
-          return { ok: false, status: 401, error: 'Nieprawidłowy token sesji administratora.' };
-        }
-        const jwtEmail = data.user.email.trim().toLowerCase();
-        if (jwtEmail !== GLOBAL_SUPERADMIN_EMAIL) {
-          return {
-            ok: false,
-            status: 403,
-            error: 'Brak uprawnień: Panel Administratora RBAC jest dostępny wyłącznie dla atomekb73@gmail.com.',
-          };
-        }
-        return { ok: true, email: jwtEmail };
-      } catch {
-        return { ok: false, status: 401, error: 'Błąd weryfikacji sesji.' };
-      }
-    }
-  }
-
-  if (actorHeader !== GLOBAL_SUPERADMIN_EMAIL) {
+  if (!client) {
     return {
       ok: false,
-      status: 403,
-      error: 'Brak uprawnień: wymagane konto Superadministratora (atomekb73@gmail.com).',
+      status: 500,
+      error: 'Brak konfiguracji klienta Supabase do weryfikacji sesji.',
     };
   }
 
-  return { ok: true, email: actorHeader };
+  const authHeader = String(req.headers?.authorization || '').trim();
+  if (!authHeader.toLowerCase().startsWith('bearer ')) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Wymagane uwierzytelnienie: brak tokenu sesji Bearer (JWT).',
+    };
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Wymagane uwierzytelnienie: pusty token sesji Bearer (JWT).',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.getUser(token);
+    if (error || !data?.user?.email) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Nieprawidłowy lub wygasły token sesji administratora.',
+      };
+    }
+
+    const jwtEmail = String(data.user.email).trim().toLowerCase();
+    if (jwtEmail !== GLOBAL_SUPERADMIN_EMAIL) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Brak uprawnień: Panel Administratora RBAC jest dostępny wyłącznie dla Superadministratora.',
+      };
+    }
+
+    return { ok: true, email: jwtEmail, authUserId: data.user.id || null };
+  } catch {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Błąd weryfikacji sesji administratora.',
+    };
+  }
 }
 
 function parseBody(req) {
