@@ -651,18 +651,65 @@ export async function fetchUserPasswordsFromDB(orgId = 'skn_seksuologii') {
   return { ok: true, passwords: {} };
 }
 
-export async function saveUserPasswordToDB(orgId = 'skn_seksuologii', email, password, isFirstLogin = false) {
+export async function saveUserPasswordToDB(orgId = 'skn_seksuologii', email, passwordHash, isFirstLogin = false) {
   const cleanOrg = normalizeOrgId(orgId);
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return { ok: false, error: 'Brak adresu email' };
 
-  // Zapisujemy wyłącznie status pierwszego logowania (boolean), nigdy hasło jawnym tekstem!
+  // Zapisujemy wyłącznie kryptograficzny skrót hasła (sha256$...), nigdy hasło jawnym tekstem!
+  const cleanHash = typeof passwordHash === 'string' && passwordHash.trim().startsWith('sha256$')
+    ? passwordHash.trim()
+    : null;
+
   try {
-    const resStatus = await fetchOrgSettingsFromDB(cleanOrg);
-    const currentStatus = resStatus.settings?.user_first_login_status || {};
+    const orgClient = getSupabaseForOrg(cleanOrg);
+    const { data: existing, error: selErr } = await orgClient
+      .from('organization_settings')
+      .select('id, settings')
+      .eq('organization_id', cleanOrg)
+      .maybeSingle();
+
+    const currentSettings =
+      !selErr && existing?.settings && typeof existing.settings === 'object'
+        ? { ...existing.settings }
+        : {};
+
+    const currentStatus =
+      currentSettings.user_first_login_status && typeof currentSettings.user_first_login_status === 'object'
+        ? { ...currentSettings.user_first_login_status }
+        : {};
     currentStatus[cleanEmail] = Boolean(isFirstLogin);
-    await saveOrgSettingsKeyToDB(cleanOrg, 'user_first_login_status', currentStatus);
-  } catch {}
+    currentSettings.user_first_login_status = currentStatus;
+
+    if (cleanHash) {
+      const currentPasswords =
+        currentSettings.user_passwords && typeof currentSettings.user_passwords === 'object'
+          ? { ...currentSettings.user_passwords }
+          : {};
+      currentPasswords[cleanEmail] = cleanHash;
+      currentSettings.user_passwords = currentPasswords;
+    }
+
+    if (!selErr && existing?.id) {
+      await orgClient
+        .from('organization_settings')
+        .update({
+          settings: currentSettings,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existing.id);
+    } else if (!selErr && !existing) {
+      await orgClient
+        .from('organization_settings')
+        .insert({
+          organization_id: cleanOrg,
+          settings: currentSettings,
+          updated_at: new Date().toISOString(),
+        });
+    }
+  } catch (err) {
+    console.warn('[saveUserPasswordToDB] Błąd zapisu skrótu hasła w organization_settings:', err);
+  }
 
   return { ok: true };
 }
@@ -688,7 +735,7 @@ export async function fetchLoginAccessForEmail(email) {
   };
   if (!cleanEmail) return result;
 
-  // Konto Superadministratora posiada stały, chroniony dostęp nadrzędny bez odpytywania tabel pomocniczych
+  // Konto Superadministratora posiada stały, chroniony dostęp nadrzędny; odczytujemy jego zapisany skrót hasła z Supabase SSOT
   if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) {
     result.ok = true;
     result.firstLogin = false;
@@ -700,6 +747,25 @@ export async function fetchLoginAccessForEmail(email) {
       roleLabel: 'Superadministrator',
       source: 'superadmin_root',
     });
+    try {
+      const { data } = await supabase
+        .from('organization_settings')
+        .select('organization_id, settings');
+      if (Array.isArray(data)) {
+        for (const row of data) {
+          const s = row?.settings && typeof row.settings === 'object' ? row.settings : {};
+          if (s.user_passwords && typeof s.user_passwords === 'object') {
+            const k = Object.keys(s.user_passwords).find(
+              (key) => String(key || '').trim().toLowerCase() === cleanEmail
+            );
+            if (k && s.user_passwords[k]) {
+              result.password = s.user_passwords[k];
+              break;
+            }
+          }
+        }
+      }
+    } catch {}
     return result;
   }
 

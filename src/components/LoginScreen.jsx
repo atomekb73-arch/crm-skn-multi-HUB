@@ -95,13 +95,9 @@ export default function LoginScreen({ onOpenPublicForm, currentOrgId }) {
     try {
       const res = await loginWithPassword(email.trim(), password);
       if (!res.success) {
-        if (res.requiresActivation) {
-          setStep('activate');
-        } else {
-          setError(res.error || 'Nieprawidłowe hasło dostępowe.');
-        }
+        setError(res.error || 'Nieprawidłowe hasło dostępowe.');
       }
-      // On success, AuthContext automatically updates isAuthenticated = true and opens CRM
+      // Po poprawnej weryfikacji hasła tymczasowego AuthContext ustawia mustChangePassword=true i wyświetla ChangePasswordPage
     } catch (err) {
       setError('Wystąpił nieoczekiwany błąd podczas logowania.');
     } finally {

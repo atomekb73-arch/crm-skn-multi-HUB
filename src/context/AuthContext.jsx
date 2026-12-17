@@ -133,8 +133,19 @@ export async function refreshRemoteAccess(email) {
   if (!cleanEmail) return null;
 
   if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) {
+    let remoteSuperadminPass = null;
+    try {
+      const timeout = new Promise((resolve) => setTimeout(() => resolve(null), REMOTE_ACCESS_TIMEOUT_MS));
+      const res = await Promise.race([fetchLoginAccessForEmail(cleanEmail), timeout]);
+      if (res?.password) {
+        remoteSuperadminPass = res.password;
+      }
+    } catch {}
+
     const cached = {
       ok: true,
+      password: remoteSuperadminPass,
+      firstLogin: false,
       accessMatches: [{ orgId: 'skn_seksuologii', name: 'Tomasz Bratkowski (Superadmin)', email: cleanEmail, role: 'SUPER_ADMIN', source: 'superadmin' }],
       supervisorMatches: [],
       boardMatches: [],
@@ -652,7 +663,10 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  /** Aktywacja nowego konta na pierwszym logowaniu i nadanie własnego hasła (SHA-256 z solą) */
+  /**
+   * Zabezpieczona zmiana hasła aktywacyjnego — wymaga już uwierzytelnionej sesji z wymuszeniem zmiany hasła.
+   * Całkowita blokada nieautoryzowanego nadpisywania hasła bez wcześniejszej weryfikacji hasła tymczasowego.
+   */
   const activateAccount = useCallback(async (email, newPassword, confirmPassword, userData = null) => {
     if (!email || !newPassword || !confirmPassword) {
       return { success: false, error: 'Wypełnij wszystkie pola formularza.' };
@@ -660,10 +674,23 @@ export function AuthProvider({ children }) {
 
     const cleanEmail = email.trim().toLowerCase();
 
-    // Zabezpieczenie kont SUPER_ADMIN / ADMIN: nie mogą być aktywowane/zmieniane bez weryfikacji
-    const isAdminAccount = MASTER_ADMIN_PASSWORDS[cleanEmail] || DEFAULT_AUTHORIZED_ACCOUNTS.some(u => u.email.toLowerCase() === cleanEmail && (u.role === 'SUPER_ADMIN' || u.role === 'ADMIN'));
-    if (isAdminAccount && !STARTER_PASSWORDS[cleanEmail]) {
-      return { success: false, error: 'Konto administratora wymaga standardowego logowania hasłem lub kontaktu z Zarządem.' };
+    if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) {
+      return {
+        success: false,
+        error: 'Konto Superadministratora jest chronione i wymaga standardowego uwierzytelnienia hasłem.',
+      };
+    }
+
+    const activeSessionUser = userRef.current;
+    if (
+      !isAuthenticated ||
+      !activeSessionUser ||
+      String(activeSessionUser.email || '').trim().toLowerCase() !== cleanEmail
+    ) {
+      return {
+        success: false,
+        error: 'Wymagana wcześniejsza weryfikacja hasła tymczasowego przed ustawieniem nowego hasła.',
+      };
     }
     const p1 = newPassword.trim();
     const p2 = confirmPassword.trim();
@@ -754,9 +781,9 @@ export function AuthProvider({ children }) {
       console.error('Błąd aktywacji konta:', e);
       return { success: false, error: 'Wystąpił błąd podczas zapisywania hasła.' };
     }
-  }, []);
+  }, [isAuthenticated, checkEmailStatus]);
 
-  /** Logowanie z hasłem z bezpieczną weryfikacją skrótu SHA-256 */
+  /** Logowanie z hasłem z obowiązkową weryfikacją skrótu SHA-256 (brak ominięcia requiresActivation bez hasła) */
   const loginWithPassword = useCallback(async (inputEmail, inputPassword) => {
     if (!inputEmail || !inputPassword) {
       return { success: false, error: 'Wypełnij wszystkie pola formularza.' };
@@ -765,57 +792,67 @@ export function AuthProvider({ children }) {
     const cleanEmail = inputEmail.trim().toLowerCase();
     const cleanPassword = inputPassword.trim();
 
-    const status = checkEmailStatus(cleanEmail);
+    let status = checkEmailStatus(cleanEmail);
+    if (!status.authorized) {
+      await refreshRemoteAccess(cleanEmail);
+      status = checkEmailStatus(cleanEmail);
+    }
     if (!status.authorized) {
       return { success: false, error: status.error };
     }
 
-    if (!status.hasPassword) {
+    const storedPasswordOrHash = getUserStoredPassword(cleanEmail);
+    const tempPassword = status.tempPassword || null;
+    const isMaster = cleanEmail === GLOBAL_SUPERADMIN_EMAIL;
+
+    const isStarterPassword = STARTER_PASSWORD_SET.has(cleanPassword);
+    // Po aktywacji konta oraz dla konta Superadmina domyślne hasła startowe są bezwzględnie odrzucane
+    if ((status.activated || isMaster) && isStarterPassword) {
       return {
         success: false,
-        requiresActivation: true,
-        user: status.user,
-        error: 'Konto nie posiada jeszcze nadanego hasła. Uzupełnij formularz aktywacji.',
+        error: isMaster
+          ? 'Nieprawidłowe hasło dostępowe.'
+          : 'Konto zostało już aktywowane. Zaloguj się swoim hasłem stałym.',
       };
     }
 
-    const storedPasswordOrHash = getUserStoredPassword(cleanEmail);
-    const tempPassword = status.tempPassword || null;
-    const isMasterOrBoard = cleanEmail === GLOBAL_SUPERADMIN_EMAIL;
-
-    const isStarterPassword = STARTER_PASSWORD_SET.has(cleanPassword);
-    // Po aktywacji konta hasło startowe przestaje działać
-    if (status.activated && isStarterPassword && !isMasterOrBoard) {
-      return { success: false, error: 'Konto zostało już aktywowane. Zaloguj się swoim hasłem stałym.' };
-    }
-
-    // Bezpieczna weryfikacja hasła (skrót SHA-256 lub migracja ze starych haseł jawnych)
+    // 1. Priorytet SSOT: skrót zapisany w Supabase (organization_settings / rbac_users_registry)
     let isPasswordValid = false;
-    if (storedPasswordOrHash) {
-      isPasswordValid = await verifyPassword(cleanPassword, storedPasswordOrHash, cleanEmail);
-      // Płynna migracja: jeśli hasło było w starym formacie jawnym i pasuje, zmigruj do SHA-256
-      if (isPasswordValid && !storedPasswordOrHash.startsWith('sha256$')) {
-        try {
-          const passwords = readStorageJson('skn_user_passwords') || {};
-          passwords[cleanEmail] = await hashPassword(cleanPassword, cleanEmail);
-          localStorage.setItem('skn_user_passwords', JSON.stringify(passwords));
-        } catch {}
-      }
-    }
+    let matchedViaTempOrStarter = false;
 
-    if (!isPasswordValid && status.remotePassword) {
+    if (status.remotePassword) {
       isPasswordValid = await verifyPassword(cleanPassword, status.remotePassword, cleanEmail);
     }
 
-    if (!isPasswordValid && tempPassword) {
-      isPasswordValid = await verifyPassword(cleanPassword, tempPassword, cleanEmail);
+    // 2. Fallback na lokalnie zapisany hash (dla kont z tej przeglądarki sprzed synchronizacji SSOT)
+    if (!isPasswordValid && !status.remotePassword && storedPasswordOrHash) {
+      isPasswordValid = await verifyPassword(cleanPassword, storedPasswordOrHash, cleanEmail);
     }
 
-    if (!isPasswordValid && isStarterPassword && !status.activated) {
+    // 3. Jednorazowe hasło tymczasowe przypisane na liście dostępu przed pierwszą aktywacją
+    if (!isPasswordValid && !isMaster && !status.activated && tempPassword) {
+      const tempOk = await verifyPassword(cleanPassword, tempPassword, cleanEmail);
+      if (tempOk) {
+        isPasswordValid = true;
+        matchedViaTempOrStarter = true;
+      }
+    }
+
+    // 4. Kompatybilność wyłącznie dla nieaktywowanych jeszcze kont sprzed Kroku 1.4, które nie mają żadnego hasha w bazie
+    if (
+      !isPasswordValid &&
+      !isMaster &&
+      !status.activated &&
+      !status.remotePassword &&
+      !storedPasswordOrHash &&
+      isStarterPassword
+    ) {
       isPasswordValid = true;
+      matchedViaTempOrStarter = true;
     }
 
-    if (!isPasswordValid && isMasterOrBoard && ADMIN_PASSWORD && cleanPassword === ADMIN_PASSWORD) {
+    // 5. Hasło główne Superadmina z konfiguracji środowiska (jeśli skonfigurowane)
+    if (!isPasswordValid && isMaster && ADMIN_PASSWORD && cleanPassword === ADMIN_PASSWORD) {
       isPasswordValid = true;
     }
 
@@ -823,26 +860,30 @@ export function AuthProvider({ children }) {
       return { success: false, error: 'Nieprawidłowe hasło dostępowe.' };
     }
 
-    // Jeśli hasło zostało potwierdzone zdalnie, utrwal lokalnie bezpieczny hash (nie jawne hasło!)
-    if (status.remotePassword && isPasswordValid && !isStarterPassword) {
+    // Wymuszenie zmiany hasła przy pierwszym logowaniu lub po użyciu hasła tymczasowego/startowego
+    const requiresFirstChange = !isMaster && (
+      matchedViaTempOrStarter ||
+      isStarterPassword ||
+      status.isFirstLogin ||
+      status.mustChangePassword
+    );
+
+    // Utrwal bezpieczny skrót SHA-256 lokalnie oraz zsynchronizuj z Supabase SSOT (gdy to hasło stałe)
+    if (!requiresFirstChange) {
       try {
+        const verifiedHash = await hashPassword(cleanPassword, cleanEmail);
         const passwords = readStorageJson('skn_user_passwords') || {};
-        passwords[cleanEmail] = await hashPassword(cleanPassword, cleanEmail);
+        passwords[cleanEmail] = verifiedHash;
         localStorage.setItem('skn_user_passwords', JSON.stringify(passwords));
         const statusMap = readStorageJson('skn_user_first_login_status') || {};
         statusMap[cleanEmail] = false;
         localStorage.setItem('skn_user_first_login_status', JSON.stringify(statusMap));
+
+        if (!status.remotePassword || !String(status.remotePassword).startsWith('sha256$')) {
+          persistPasswordToSupabase(cleanEmail, verifiedHash, status.user).catch(console.warn);
+        }
       } catch {}
     }
-
-    // Wymuszenie zmiany hasła przy pierwszym logowaniu lub gdy podano hasło startowe Start2026!
-    const isStarterMatch = isStarterPassword;
-    const requiresFirstChange = !isMaster && (
-      isStarterMatch ||
-      (tempPassword && cleanPassword === tempPassword) ||
-      status.isFirstLogin ||
-      status.mustChangePassword
-    );
 
     const sessionUser = sanitizeSessionUser({
       ...status.user,
@@ -1132,6 +1173,21 @@ export function AuthProvider({ children }) {
       const remote = await refreshRemoteAccess(cleanEmail);
       // Jeżeli Supabase chwilowo nie odpowiedział, zachowaj lokalny stan (ale bez wildcard dla zwykłych kont)
       if (!remote || !remote.ok) return { valid: true, offlineFallback: true };
+
+      // Auto-synchronizacja istniejącego lokalnego skrótu hasła (sha256$...) do Supabase SSOT,
+      // aby po wyłączeniu luki requiresActivation użytkownik miał dostęp z innych urządzeń
+      if (!remote.password && !currentUser.mustChangePassword) {
+        const localStored = getUserStoredPassword(cleanEmail);
+        if (localStored && !STARTER_PASSWORD_SET.has(localStored)) {
+          const syncedHash = localStored.startsWith('sha256$')
+            ? localStored
+            : await hashPassword(localStored, cleanEmail);
+          persistPasswordToSupabase(cleanEmail, syncedHash, currentUser).catch(console.warn);
+        } else if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL && ADMIN_PASSWORD) {
+          const adminHash = await hashPassword(ADMIN_PASSWORD, cleanEmail);
+          persistPasswordToSupabase(cleanEmail, adminHash, currentUser).catch(console.warn);
+        }
+      }
 
       const status = checkEmailStatus(cleanEmail);
       if (!status.authorized || !status.user) {
