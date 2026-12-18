@@ -1398,6 +1398,31 @@ export function AuthProvider({ children }) {
         }
       } catch {}
 
+      // 1b. Po włączeniu RLS JWT-only (K-03) sesja bez tokenu Supabase Auth JWT dostaje 401/42501 z bazy.
+      // Zamiast zostawiać użytkownika na pustym ekranie „Ładowanie danych...”, wyloguj go z czytelnym komunikatem.
+      if (!activeJwtSession) {
+        try {
+          const { error: probeErr } = await supabase
+            .from('organization_settings')
+            .select('organization_id')
+            .limit(1);
+          const probeStatus = probeErr?.status || probeErr?.statusCode;
+          const probeCode = String(probeErr?.code || '');
+          const probeMsg = String(probeErr?.message || '').toLowerCase();
+          if (
+            probeStatus === 401 ||
+            probeStatus === 403 ||
+            probeCode === '42501' ||
+            probeMsg.includes('permission denied') ||
+            probeMsg.includes('jwt')
+          ) {
+            const msg = 'Wymagane ponowne zalogowanie (włączono zabezpieczenia sesji JWT). Zaloguj się ponownie.';
+            logout(msg);
+            return { valid: false, jwtRequired: true, error: msg };
+          }
+        } catch {}
+      }
+
       const remote = await refreshRemoteAccess(cleanEmail);
       // Jeżeli wykryto niezgodność e-maila w localStorage z tokenem JWT, a pobranie uprawnień się nie powiodło — natychmiast unieważnij sesję
       if (!remote || !remote.ok) {
