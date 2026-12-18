@@ -47,6 +47,16 @@ AS $$
   END;
 $$;
 
+-- 0b. Jeśli tabela public.user_profiles istnieje bez kolumny auth_user_id, dodaj ją bezpiecznie
+--     (wymagana m.in. przez endpointy serwerowe /api/admin/users i /api/auth/session-bridge).
+DO $$
+BEGIN
+  IF to_regclass('public.user_profiles') IS NOT NULL THEN
+    ALTER TABLE public.user_profiles
+      ADD COLUMN IF NOT EXISTS auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL;
+  END IF;
+END $$;
+
 -- 1. Pomocnik: czy dany e-mail jest zablokowany (revoked_access) dla koła
 --    Obsługuje zarówno format tablicowy JSONB ([]), jak i obiektowy ({}).
 CREATE OR REPLACE FUNCTION public.is_email_revoked_for_org(p_email TEXT, p_org_id TEXT)
@@ -170,7 +180,11 @@ BEGIN
       SELECT 1
       FROM public.user_profiles up
       JOIN public.user_organization_access uoa ON uoa.user_id = up.id
-      WHERE (up.auth_user_id = v_uid OR lower(trim(up.email)) = v_email)
+      WHERE (
+        up.id::text = v_uid::text
+        OR up.auth_user_id = v_uid
+        OR lower(trim(up.email)) = v_email
+      )
         AND up.is_active = TRUE
         AND public.normalize_crm_org_id(uoa.organization_id) = v_org
     ) INTO v_ok;
@@ -262,7 +276,11 @@ BEGIN
       SELECT 1
       FROM public.user_profiles up
       JOIN public.user_organization_access uoa ON uoa.user_id = up.id
-      WHERE (up.auth_user_id = v_uid OR lower(trim(up.email)) = v_email)
+      WHERE (
+        up.id::text = v_uid::text
+        OR up.auth_user_id = v_uid
+        OR lower(trim(up.email)) = v_email
+      )
         AND up.is_active = TRUE
         AND public.normalize_crm_org_id(uoa.organization_id) = v_org
         AND lower(coalesce(uoa.role, up.role, 'user')) IN ('admin', 'superadmin')
@@ -499,6 +517,7 @@ BEGIN
       FOR SELECT TO authenticated
       USING (
         (SELECT public.is_super_admin())
+        OR id::text = (SELECT auth.uid())::text
         OR auth_user_id = (SELECT auth.uid())
         OR lower(trim(email)) = lower(trim(coalesce((SELECT auth.jwt() ->> 'email'), '')))
       );
@@ -530,7 +549,8 @@ BEGIN
           SELECT 1 FROM public.user_profiles up
           WHERE up.id = user_organization_access.user_id
             AND (
-              up.auth_user_id = (SELECT auth.uid())
+              up.id::text = (SELECT auth.uid())::text
+              OR up.auth_user_id = (SELECT auth.uid())
               OR lower(trim(up.email)) = lower(trim(coalesce((SELECT auth.jwt() ->> 'email'), '')))
             )
         )
