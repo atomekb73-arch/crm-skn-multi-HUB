@@ -1788,15 +1788,28 @@ export function SpeakerDiplomaConfigurator({
 
   const handleImageUpload = (e, callback) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+    const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+    if (!ALLOWED_IMAGE_TYPES.includes(String(file.type || '').toLowerCase())) {
+      window.alert('Dozwolone są wyłącznie bezpieczne pliki graficzne PNG, JPG lub WebP (bez plików SVG).');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      window.alert('Wybrany plik przekracza maksymalny rozmiar 2 MB.');
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
+      if (typeof reader.result === 'string' && /^data:image\/(png|jpeg|webp);base64,/i.test(reader.result)) {
         callback?.(reader.result);
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   if (compact) {

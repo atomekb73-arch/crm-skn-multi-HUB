@@ -384,6 +384,12 @@ export default function SettingsTab({ members = [], meetings = [], onRefreshData
   const handleImportOrgFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const MAX_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB
+    if (file.size > MAX_BACKUP_BYTES) {
+      setBackupFeedback({ type: 'error', message: 'Plik kopii zapasowej przekracza maksymalny dozwolony rozmiar 15 MB.' });
+      e.target.value = '';
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -486,6 +492,12 @@ export default function SettingsTab({ members = [], meetings = [], onRefreshData
   const handleImportMasterFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const MAX_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB
+    if (file.size > MAX_BACKUP_BYTES) {
+      setBackupFeedback({ type: 'error', message: 'Plik Master Backup przekracza maksymalny dozwolony rozmiar 15 MB.' });
+      e.target.value = '';
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {

@@ -65,6 +65,7 @@ import { fetchInterClubReportData } from '../services/interClubReportService';
 import DocumentCustomizer, { DEFAULT_TABLE_COLUMNS } from './DocumentCustomizer';
 import { useSettings } from '../context/SettingsContext';
 import { useOrg } from '../context/OrgContext';
+import { useAuth } from '../context/AuthContext';
 import { useAcademicYear } from '../context/AcademicYearContext';
 import {
   getAcademicScope,
@@ -175,6 +176,7 @@ export default function ReportsTab({
   initialDocType = 'membership',
 }) {
   const { currentOrg, getStorageKey } = useOrg();
+  const { isViewer } = useAuth() || {};
   const isSknSeks = currentOrg?.id === 'skn_seksuologii';
   const academicYearCtx = useAcademicYear();
   const academicYear = propAcademicYear || academicYearCtx?.academicYear;
@@ -590,6 +592,10 @@ export default function ReportsTab({
 
   const handleSaveManualEntry = (e) => {
     e.preventDefault();
+    if (isViewer) {
+      showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error');
+      return;
+    }
     if (!manualForm.id.trim() || !manualForm.recipientName.trim()) return;
 
     if (editingEntry) {
@@ -604,6 +610,10 @@ export default function ReportsTab({
   };
 
   const handleDeleteRegistryEntry = (docId) => {
+    if (isViewer) {
+      showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error');
+      return;
+    }
     const updated = deleteIssuedDocument(currentOrg.id, docId);
     if (updated) setIssuedRegistry(updated);
     showToast('Usunięto wpis z ewidencji wydanych dokumentów.');
@@ -863,6 +873,10 @@ export default function ReportsTab({
   }, [selectedDocType, selectedMember, certFieldOverride]);
 
   const handleSaveAcademicProgressToProfile = async () => {
+    if (isViewer) {
+      showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error');
+      return;
+    }
     if (!selectedMember || isSavingProgress) return;
     setIsSavingProgress(true);
     try {
@@ -889,6 +903,10 @@ export default function ReportsTab({
   };
 
   const handleQuickFixFieldTypo = async (suggestion) => {
+    if (isViewer) {
+      showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error');
+      return;
+    }
     setCertFieldOverride(suggestion);
     if (!selectedMember) return;
     try {

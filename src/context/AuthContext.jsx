@@ -1246,7 +1246,7 @@ export function AuthProvider({ children }) {
     return await changePassword(cleanEmail, p1, p2, user);
   }, [user, changePassword, checkEmailStatus]);
 
-  /** Wylogowanie z unieważnieniem sesji serwerowej Supabase Auth oraz wyczyszczeniem danych sesyjnych */
+  /** Wylogowanie z unieważnieniem sesji serwerowej Supabase Auth oraz wyczyszczeniem cache RODO/PII */
   const logout = useCallback((noticeMessage = null) => {
     setUser(null);
     setIsAuthenticated(false);
@@ -1258,11 +1258,29 @@ export function AuthProvider({ children }) {
       } catch {}
     }
     try {
-      localStorage.removeItem('crm_skn_auth_session');
-      localStorage.removeItem('crm_skn_auth_user');
-      localStorage.removeItem('crm_psychoonkologia_auth_session');
-      localStorage.removeItem('crm_psychoonkologia_auth_user');
-      localStorage.removeItem('crm_auth_user');
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (
+          key &&
+          (key.startsWith('crm_') ||
+            key.startsWith('CRM_') ||
+            key.startsWith('skn_') ||
+            key.startsWith('sb-'))
+        ) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => {
+        try { localStorage.removeItem(k); } catch {}
+      });
+    } catch {}
+    try {
+      const savedNotice = sessionStorage.getItem('skn_auth_revoked_notice');
+      sessionStorage.clear();
+      if (savedNotice) {
+        sessionStorage.setItem('skn_auth_revoked_notice', savedNotice);
+      }
     } catch {}
   }, []);
 

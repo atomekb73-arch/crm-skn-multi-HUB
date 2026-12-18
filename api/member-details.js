@@ -9,18 +9,26 @@
 // W przypadku braku skonfigurowanej zmiennej środowiskowej GAS_URL endpoint zwraca HTTP 410 (Gone).
 
 export default async function handler(req, res) {
-  // Bezpieczna obsługa CORS: zezwalaj tylko na wywołania z tej samej domeny, Vercel lub localhost
-  const origin = req.headers.origin;
-  const host = req.headers.host;
-  const isAllowedOrigin = !origin ||
-    (host && origin.includes(host)) ||
-    origin.includes('localhost') ||
-    origin.includes('127.0.0.1') ||
-    origin.endsWith('.vercel.app') ||
-    origin.endsWith('.wskz.pl');
+  // Ścisła walidacja CORS (parsowanie URL + dokładne dopasowanie hosta)
+  const origin = String(req.headers.origin || '').trim();
+  const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  const isVercelProd = String(process.env.VERCEL_ENV || '').trim().toLowerCase() === 'production';
+  let isAllowedOrigin = !origin;
+  let parsedOrigin = null;
+  if (origin) {
+    try {
+      parsedOrigin = new URL(origin);
+      const allowedExact = new Set(['https://crm-skn-multi-hub.vercel.app']);
+      const isSameHostHttps = parsedOrigin.protocol === 'https:' && Boolean(reqHost) && parsedOrigin.host.toLowerCase() === reqHost;
+      const isLocalDev = !isVercelProd && (parsedOrigin.protocol === 'http:' || parsedOrigin.protocol === 'https:') && (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1');
+      isAllowedOrigin = allowedExact.has(parsedOrigin.origin.toLowerCase()) || isSameHostHttps || isLocalDev;
+    } catch {
+      isAllowedOrigin = false;
+    }
+  }
 
-  if (origin && isAllowedOrigin) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
+  if (parsedOrigin && isAllowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', parsedOrigin.origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');

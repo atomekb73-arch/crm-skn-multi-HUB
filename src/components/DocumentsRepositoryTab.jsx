@@ -35,6 +35,25 @@ import {
   Zap,
 } from 'lucide-react';
 import { useOrg } from '../context/OrgContext';
+import { useAuth } from '../context/AuthContext';
+
+/**
+ * Zwraca bezpieczny adres URL wyłącznie ze schematem http:// lub https:// (ochrona przed javascript:/data: XSS).
+ */
+export function sanitizeSafeHttpUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
 import {
   getCorrespondenceLog,
   addCorrespondenceEntry,
@@ -94,10 +113,11 @@ export function extractGoogleDriveFileId(url) {
 export function DocumentPreviewModal({ isOpen, onClose, documentTitle, documentCode, driveUrl }) {
   if (!isOpen) return null;
   const fileId = extractGoogleDriveFileId(driveUrl);
-  const isFolder = driveUrl && driveUrl.includes('/folders/');
+  const safeDriveUrl = sanitizeSafeHttpUrl(driveUrl);
+  const isFolder = Boolean(safeDriveUrl) && safeDriveUrl.includes('/folders/');
   const previewSrc = fileId
     ? `https://drive.google.com/file/d/${fileId}/preview`
-    : (driveUrl || '');
+    : safeDriveUrl;
 
   return (
     <Modal
@@ -124,9 +144,9 @@ export function DocumentPreviewModal({ isOpen, onClose, documentTitle, documentC
           </div>
 
           <div className="flex items-center gap-2">
-            {driveUrl && (
+            {safeDriveUrl && (
               <a
-                href={driveUrl}
+                href={safeDriveUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition"
@@ -165,9 +185,9 @@ export function DocumentPreviewModal({ isOpen, onClose, documentTitle, documentC
             <h4 className="text-sm font-bold text-slate-900">Katalog lub link zewnętrzny Google Drive</h4>
             <p className="text-xs text-slate-500 font-mono break-all">{driveUrl || 'Brak podanego adresu URL'}</p>
           </div>
-          {driveUrl && (
+          {safeDriveUrl && (
             <a
-              href={driveUrl}
+              href={safeDriveUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-sm transition"
@@ -195,6 +215,7 @@ const CATEGORIES = [
 
 export default function DocumentsRepositoryTab() {
   const { currentOrg, getStorageKey } = useOrg();
+  const { isViewer } = useAuth() || {};
   const { driveFolderUrl } = useSettings();
   const { academicYear } = useAcademicYear();
 
@@ -388,6 +409,7 @@ export default function DocumentsRepositoryTab() {
   const [mailToast, setMailToast] = useState(null);
 
   const handleUpdateMailStatus = async (entryId, newStatus) => {
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const orgId = currentOrg?.id || 'skn_seksuologii';
     const now = new Date();
     const nowFormatted = `${now.toISOString().slice(0, 10)} ${now.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`;
@@ -593,6 +615,7 @@ export default function DocumentsRepositoryTab() {
 
   const handleSaveMailEntry = async (e) => {
     e.preventDefault();
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     if (!mailForm.id.trim() || !mailForm.subject.trim()) return;
 
     setIsSavingMail(true);
@@ -653,6 +676,7 @@ export default function DocumentsRepositoryTab() {
   };
 
   const handleBatchSyncCorrespondence = async () => {
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const orgId = currentOrg?.id || 'skn_seksuologii';
     const entries = getCorrespondenceLog(orgId);
     if (!entries || entries.length === 0) {
@@ -689,6 +713,7 @@ export default function DocumentsRepositoryTab() {
   };
 
   const handleDeleteMailEntry = async (entryId) => {
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const orgId = currentOrg?.id || 'skn_seksuologii';
     const updated = deleteCorrespondenceEntry(orgId, entryId);
     if (updated) setCorrespondenceLog(updated);
@@ -832,15 +857,22 @@ export default function DocumentsRepositoryTab() {
   // Save document from modal
   const handleSaveDocument = async (e) => {
     e.preventDefault();
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     if (!formState.title.trim()) {
       showToast('Wpisz tytuł dokumentu!');
+      return;
+    }
+
+    const rawDriveUrl = (formState.driveUrl || '').trim();
+    if (rawDriveUrl && !sanitizeSafeHttpUrl(rawDriveUrl)) {
+      showToast('Nieprawidłowy adres URL — dozwolone są wyłącznie linki https:// lub http://.');
       return;
     }
 
     const docToSave = {
       ...(editingDoc || {}),
       ...formState,
-      driveUrl: (formState.driveUrl || '').trim(),
+      driveUrl: rawDriveUrl ? sanitizeSafeHttpUrl(rawDriveUrl) : '',
       id: editingDoc?.id || `doc_${Date.now()}`,
       createdAt: editingDoc?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -878,6 +910,7 @@ export default function DocumentsRepositoryTab() {
 
   // Delete document
   const handleDeleteDocument = async (id) => {
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const docToDelete = documents.find((d) => d.id === id);
     const docCode = docToDelete?.code || id;
     const updated = documents.filter((d) => d.id !== id);
@@ -907,6 +940,7 @@ export default function DocumentsRepositoryTab() {
 
   // Batch sync all documents to GAS
   const handleBatchSyncDocuments = async () => {
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const orgId = currentOrg?.id || 'skn_seksuologii';
     if (!documents || documents.length === 0) {
       showToast('Brak dokumentów w rejestrze do synchronizacji.');
@@ -944,10 +978,15 @@ export default function DocumentsRepositoryTab() {
   // Save updated Google Drive URL
   const handleSaveDriveUrl = (e) => {
     e.preventDefault();
-    if (!tempDriveUrl.trim()) return;
-    setGdriveUrl(tempDriveUrl.trim());
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
+    const safeUrl = sanitizeSafeHttpUrl(tempDriveUrl);
+    if (!safeUrl) {
+      showToast('Podaj prawidłowy adres URL zaczynający się od https://.');
+      return;
+    }
+    setGdriveUrl(safeUrl);
     try {
-      localStorage.setItem(gdriveStorageKey, tempDriveUrl.trim());
+      localStorage.setItem(gdriveStorageKey, safeUrl);
     } catch {}
     setIsEditingDriveModal(false);
   };
@@ -955,6 +994,7 @@ export default function DocumentsRepositoryTab() {
   // Save updated Statut Config
   const handleSaveStatutConfig = (e) => {
     e.preventDefault();
+    if (isViewer) { showToast('Brak uprawnień do modyfikacji danych (konto tylko do odczytu).', 'error'); return; }
     const newConfig = { ...tempStatutConfig };
     setStatutConfig(newConfig);
     try {
@@ -1445,7 +1485,7 @@ export default function DocumentsRepositoryTab() {
                     <span className="truncate">Statut Koła</span>
                   </button>
                   <a
-                    href={gdriveUrl || '#'}
+                    href={sanitizeSafeHttpUrl(gdriveUrl) || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-800 text-slate-700 text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
@@ -1684,7 +1724,7 @@ export default function DocumentsRepositoryTab() {
                                     <span>Podgląd</span>
                                   </button>
                                   <a
-                                    href={doc.driveUrl}
+                                    href={sanitizeSafeHttpUrl(doc.driveUrl) || '#'}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
@@ -2495,7 +2535,7 @@ export default function DocumentsRepositoryTab() {
                       <span>Podgląd</span>
                     </button>
                     <a
-                      href={viewingMailEntry.driveLink || viewingMailEntry.driveUrl}
+                      href={sanitizeSafeHttpUrl(viewingMailEntry.driveLink || viewingMailEntry.driveUrl) || '#'}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 shrink-0 transition shadow-2xs"
