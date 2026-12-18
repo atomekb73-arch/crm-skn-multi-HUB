@@ -960,6 +960,25 @@ export async function fetchLoginAccessForEmail(email) {
     result.boardMatches = result.boardMatches.filter(m => !isEntryRevoked(m.orgId));
   }
 
+  // Fallback po lockdownie K-03 (gdy anon ma zablokowany SELECT na tabelach konfiguracyjnych):
+  // wywołaj wąską funkcję RPC check_login_email_authorized bez ujawniania danych innych użytkowników.
+  if (!result.ok) {
+    try {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('check_login_email_authorized', {
+        p_email: cleanEmail,
+      });
+      if (!rpcErr && rpcData && typeof rpcData === 'object') {
+        result.ok = true;
+        result.rpcAuthorizedOnly = true;
+        if (rpcData.revoked === true) {
+          result.revokedByRpc = true;
+        } else if (rpcData.authorized !== true) {
+          result.unauthorizedByRpc = true;
+        }
+      }
+    } catch {}
+  }
+
   return result;
 }
 

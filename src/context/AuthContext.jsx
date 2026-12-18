@@ -518,6 +518,44 @@ export function AuthProvider({ children }) {
       };
     }
 
+    // Tryb pre-auth po wdrożeniu migracji K-03 (anon nie czyta już organization_settings;
+    // weryfikacja kroku 1 odbywa się przez wąskie RPC check_login_email_authorized).
+    // Prawdziwe role i koła zostaną pobrane dopiero PO uzyskaniu podpisanego tokenu JWT.
+    if (!isMaster && remote?.rpcAuthorizedOnly === true) {
+      if (remote.revokedByRpc) {
+        return {
+          authorized: false,
+          revoked: true,
+          error: 'Dostęp do systemu CRM został zablokowany lub cofnięty przez Superadministratora.',
+        };
+      }
+      if (remote.unauthorizedByRpc) {
+        return {
+          authorized: false,
+          error: 'Brak uprawnień dostępu. Twój adres nie należy do aktywnego zarządu żadnego koła ani nie został dodany w jego ustawieniach.',
+        };
+      }
+      return {
+        authorized: true,
+        rpcOnlyPreAuth: true,
+        hasPassword: true,
+        isFirstLogin: false,
+        mustChangePassword: false,
+        activated: true,
+        remotePassword: null,
+        tempPassword: null,
+        user: {
+          email: cleanEmail,
+          name: cleanEmail.split('@')[0],
+          role: 'VIEWER',
+          rbacRole: 'user',
+          clubs: [],
+          accessibleOrgs: [],
+          organizations: [],
+        },
+      };
+    }
+
     const sameEmail = (v) => String(v || '').trim().toLowerCase() === cleanEmail;
     const revokedSet = new Set((remote?.revokedOrgs || []).map(o => normalizeAuthOrgId(o)));
 
@@ -820,7 +858,7 @@ export function AuthProvider({ children }) {
     const cleanPassword = inputPassword.trim();
 
     await refreshRemoteAccess(cleanEmail);
-    const status = checkEmailStatus(cleanEmail);
+    let status = checkEmailStatus(cleanEmail);
     if (!status.authorized) {
       return { success: false, error: status.error };
     }
@@ -831,7 +869,7 @@ export function AuthProvider({ children }) {
 
     const isStarterPassword = STARTER_PASSWORD_SET.has(cleanPassword);
     // Po aktywacji konta oraz dla konta Superadmina domyślne hasła startowe są bezwzględnie odrzucane
-    if ((status.activated || isMaster) && isStarterPassword) {
+    if (!status.rpcOnlyPreAuth && (status.activated || isMaster) && isStarterPassword) {
       return {
         success: false,
         error: isMaster
@@ -858,16 +896,34 @@ export function AuthProvider({ children }) {
       // Brak połączenia z GoTrue lub konto czeka na mostek migracyjny
     }
 
-    // KROK B: Weryfikacja SSOT + automatyczna migracja konta do Supabase Auth (JWT) przez /api/auth/session-bridge
-    if (!isPasswordValid && status.remotePassword) {
+    // KROK A2: Po lockdownie K-03 (rpcOnlyPreAuth) jeśli konto nie było jeszcze w auth.users,
+    // zweryfikuj hasło bezpośrednio przez serwerowy mostek migracyjny i zaloguj tokenem JWT.
+    if (!isPasswordValid && status.rpcOnlyPreAuth) {
+      const bridgeRes = await bridgeProvisionSupabaseAuthUser(cleanEmail, cleanPassword);
+      if (bridgeRes.provisioned) {
+        try {
+          const { data: retryAuth, error: retryErr } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: cleanPassword,
+          });
+          if (!retryErr && retryAuth?.session?.access_token && retryAuth?.user) {
+            isPasswordValid = true;
+            supabaseJwtSession = retryAuth.session;
+          }
+        } catch {}
+      }
+    }
+
+    // KROK B: Weryfikacja SSOT (wyłącznie przed lockdownem K-03, gdy tabele są jeszcze dostępne)
+    if (!isPasswordValid && !status.rpcOnlyPreAuth && status.remotePassword) {
       isPasswordValid = await verifyPassword(cleanPassword, status.remotePassword, cleanEmail);
     }
 
-    if (!isPasswordValid && !status.remotePassword && storedPasswordOrHash) {
+    if (!isPasswordValid && !status.rpcOnlyPreAuth && !status.remotePassword && storedPasswordOrHash) {
       isPasswordValid = await verifyPassword(cleanPassword, storedPasswordOrHash, cleanEmail);
     }
 
-    if (!isPasswordValid && !isMaster && !status.activated && tempPassword) {
+    if (!isPasswordValid && !status.rpcOnlyPreAuth && !isMaster && !status.activated && tempPassword) {
       const tempOk = await verifyPassword(cleanPassword, tempPassword, cleanEmail);
       if (tempOk) {
         isPasswordValid = true;
@@ -877,6 +933,7 @@ export function AuthProvider({ children }) {
 
     if (
       !isPasswordValid &&
+      !status.rpcOnlyPreAuth &&
       !isMaster &&
       !status.activated &&
       !status.remotePassword &&
@@ -893,6 +950,20 @@ export function AuthProvider({ children }) {
 
     if (!isPasswordValid) {
       return { success: false, error: 'Nieprawidłowe hasło dostępowe.' };
+    }
+
+    // Jeśli logowanie przebiegło w trybie pre-auth RPC i mamy już prawdziwy JWT,
+    // pobierz rzeczywiste role i przypisane koła już jako rola `authenticated`.
+    if (supabaseJwtSession?.access_token && (status.rpcOnlyPreAuth || !(status.user?.clubs?.length))) {
+      await refreshRemoteAccess(cleanEmail);
+      status = checkEmailStatus(cleanEmail);
+      if (!status.authorized || status.rpcOnlyPreAuth) {
+        await supabase.auth.signOut().catch(() => {});
+        return {
+          success: false,
+          error: status.error || 'Nie udało się pobrać przypisanych kół naukowych po zalogowaniu.',
+        };
+      }
     }
 
     const verifiedHash = await hashPassword(cleanPassword, cleanEmail);
