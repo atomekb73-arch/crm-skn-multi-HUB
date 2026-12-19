@@ -38,7 +38,7 @@ const SettingsModal = lazy(() => import('./components/SettingsModal'));
 const SuperAdminPanel = lazy(() => import('./components/SuperAdminPanel'));
 const ChangePasswordPage = lazy(() => import('./components/ChangePasswordPage'));
 const SknApplicationForm = lazy(() => import('./components/SknApplicationForm'));
-import { supabase, isValidUUID, fetchAllTenantRows } from './supabaseClient';
+import { supabase, getSupabaseForOrg, isValidUUID, fetchAllTenantRows } from './supabaseClient';
 import { useAuth } from './context/AuthContext';
 import { useOrg } from './context/OrgContext';
 import { getTenantTheme } from './theme/tenantTheme';
@@ -2633,29 +2633,9 @@ export default function App() {
     setToastMessage("Zatwierdzanie studenta w bazie Supabase...");
 
     try {
-      // 1. Aktualizacja statusu zgłoszenia w quarantine_submissions
-      let query = supabase
-        .from('quarantine_submissions')
-        .update({
-          decision_status: 'Zatwierdzony',
-          decision_date: now.toISOString(),
-          decision_author: 'Administrator CRM'
-        })
-        .eq('organization_id', currentOrgCleanId);
+      const tenantClient = getSupabaseForOrg(currentOrgCleanId);
 
-      if (validUuid) {
-        query = query.eq('id', validUuid);
-      } else if (rawIndex) {
-        query = query.eq('index_number', rawIndex);
-      } else if (rawEmail && rawEmail.includes('@')) {
-        query = query.eq('email', rawEmail);
-      }
-      const { error: qError } = await query;
-      if (qError) {
-        console.error('[handleApprove] Błąd aktualizacji quarantine_submissions:', qError);
-      }
-
-      // 2. Wpisanie/aktualizacja w tabeli members w Supabase
+      // 1. Najpierw wpisanie/aktualizacja w tabeli members w Supabase (gwarantuje, że kwarantanna nie zniknie przed zapisem członka)
       const memberPayload = {
         organization_id: currentOrgCleanId,
         index_number: rawIndex || (fullName.toLowerCase().includes('opiekun') ? 'OPIEKUN' : `TEMP_${Date.now()}`),
@@ -2675,18 +2655,81 @@ export default function App() {
         }
       };
 
-      const { data: existingM } = await supabase
+      const { data: existingByIdx } = await tenantClient
         .from('members')
         .select('id')
         .eq('organization_id', currentOrgCleanId)
-        .eq('index_number', memberPayload.index_number);
+        .eq('index_number', memberPayload.index_number)
+        .limit(1);
 
-      const { error: mError } = (existingM && existingM.length > 0)
-        ? await supabase.from('members').update(memberPayload).eq('organization_id', currentOrgCleanId).eq('index_number', memberPayload.index_number)
-        : await supabase.from('members').insert([memberPayload]);
+      let existingMemberId = existingByIdx?.[0]?.id || null;
+      if (!existingMemberId && rawEmail && rawEmail.includes('@')) {
+        const { data: existingByEmail } = await tenantClient
+          .from('members')
+          .select('id')
+          .eq('organization_id', currentOrgCleanId)
+          .ilike('email', rawEmail)
+          .limit(1);
+        existingMemberId = existingByEmail?.[0]?.id || null;
+      }
+
+      const saveMember = async (payloadToWrite) => (
+        existingMemberId
+          ? await tenantClient.from('members').update(payloadToWrite).eq('organization_id', currentOrgCleanId).eq('id', existingMemberId)
+          : await tenantClient.from('members').insert([payloadToWrite])
+      );
+
+      let { error: mError } = await saveMember(memberPayload);
+      if (mError && (mError.code === '42703' || mError.code === 'PGRST204' || String(mError.message || '').includes('column'))) {
+        const safeMemberPayload = {
+          organization_id: memberPayload.organization_id,
+          index_number: memberPayload.index_number,
+          full_name: memberPayload.full_name,
+          email: memberPayload.email,
+          field_of_study: memberPayload.field_of_study,
+          study_year: memberPayload.study_year,
+          activity_status: memberPayload.activity_status,
+          custom_fields: memberPayload.custom_fields,
+        };
+        ({ error: mError } = await saveMember(safeMemberPayload));
+      }
 
       if (mError) {
         console.error('[handleApprove] Błąd zapisu do members w Supabase:', mError);
+        throw new Error(mError.message || mError.details || 'Odmowa zapisu do tabeli members (sprawdź uprawnienia Admina).');
+      }
+
+      // 2. Dopiero po trwałym zapisie w members: aktualizacja statusu zgłoszenia w quarantine_submissions
+      const buildQuarantineUpdate = (payload) => {
+        let q = tenantClient
+          .from('quarantine_submissions')
+          .update(payload)
+          .eq('organization_id', currentOrgCleanId);
+        if (validUuid) {
+          q = q.eq('id', validUuid);
+        } else if (rawIndex) {
+          q = q.eq('index_number', rawIndex);
+        } else if (rawEmail && rawEmail.includes('@')) {
+          q = q.eq('email', rawEmail);
+        }
+        return q;
+      };
+
+      let { error: qError } = await buildQuarantineUpdate({
+        decision_status: 'Zatwierdzony',
+        decision_date: now.toISOString(),
+        decision_author: user?.email || 'Administrator CRM'
+      });
+
+      if (qError && (qError.code === '42703' || qError.code === 'PGRST204' || String(qError.message || '').includes('column'))) {
+        ({ error: qError } = await buildQuarantineUpdate({
+          decision_status: 'Zatwierdzony'
+        }));
+      }
+
+      if (qError) {
+        console.error('[handleApprove] Błąd aktualizacji quarantine_submissions:', qError);
+        throw new Error(qError.message || qError.details || 'Zapisano członka, ale nie udało się zaktualizować kwarantanny.');
       }
 
       setLastSync(now);
@@ -2696,7 +2739,9 @@ export default function App() {
       await loadData({ silent: true, bypassCache: true });
     } catch (err) {
       console.error('[handleApprove] Błąd operacji Supabase:', err);
+      setCloudSyncStatus(prev => ({ ...prev, status: 'error', errorMessage: err.message || String(err) }));
       setToastMessage(`Błąd zatwierdzania w bazie: ${err.message || err}`);
+      await loadData({ silent: true, bypassCache: true });
     }
   }
 
@@ -2725,6 +2770,7 @@ export default function App() {
     setToastMessage(`Zatwierdzanie ${entriesToApprove.length} zgłoszeń w bazie Supabase...`);
 
     try {
+      const tenantClient = getSupabaseForOrg(currentOrgCleanId);
       const validUuids = entriesToApprove
         .map(e => (isValidUUID(e.supabaseId) && e.supabaseId) || (isValidUUID(e.id) && e.id) || null)
         .filter(Boolean);
@@ -2739,23 +2785,7 @@ export default function App() {
         .map(e => String(e.email || '').trim().toLowerCase())
         .filter(em => em && em.includes('@'));
 
-      const updatePayload = {
-        decision_status: 'Zatwierdzony',
-        decision_date: now.toISOString(),
-        decision_author: 'Administrator CRM'
-      };
-
-      if (validUuids.length > 0) {
-        await supabase.from('quarantine_submissions').update(updatePayload).eq('organization_id', currentOrgCleanId).in('id', validUuids);
-      }
-      if (nonUuidIndexes.length > 0) {
-        await supabase.from('quarantine_submissions').update(updatePayload).eq('organization_id', currentOrgCleanId).in('index_number', nonUuidIndexes);
-      }
-      if (nonUuidEmails.length > 0) {
-        await supabase.from('quarantine_submissions').update(updatePayload).eq('organization_id', currentOrgCleanId).in('email', nonUuidEmails);
-      }
-
-      // Upsert do tabeli members
+      // 1. Najpierw upsert wszystkich zatwierdzanych osób do tabeli members
       const membersToUpsert = entriesToApprove.map(entry => {
         const rawIndex = String(entry.index || entry.cleanIndex || entry.nrIndeksu || entry.index_number || '').replace(/\D/g, '').trim();
         const rawEmail = String(entry.email || '').trim().toLowerCase();
@@ -2782,21 +2812,68 @@ export default function App() {
       });
 
       for (const mItem of membersToUpsert) {
-        const { data: ex } = await supabase
+        const { data: ex } = await tenantClient
           .from('members')
           .select('id')
           .eq('organization_id', currentOrgCleanId)
-          .eq('index_number', mItem.index_number);
+          .eq('index_number', mItem.index_number)
+          .limit(1);
 
-        if (ex && ex.length > 0) {
-          await supabase
-            .from('members')
-            .update(mItem)
-            .eq('organization_id', currentOrgCleanId)
-            .eq('index_number', mItem.index_number);
-        } else {
-          await supabase.from('members').insert([mItem]);
+        const existingId = ex?.[0]?.id || null;
+        let { error: mErr } = existingId
+          ? await tenantClient.from('members').update(mItem).eq('organization_id', currentOrgCleanId).eq('id', existingId)
+          : await tenantClient.from('members').insert([mItem]);
+
+        if (mErr && (mErr.code === '42703' || mErr.code === 'PGRST204' || String(mErr.message || '').includes('column'))) {
+          const safeItem = {
+            organization_id: mItem.organization_id,
+            index_number: mItem.index_number,
+            full_name: mItem.full_name,
+            email: mItem.email,
+            field_of_study: mItem.field_of_study,
+            study_year: mItem.study_year,
+            activity_status: mItem.activity_status,
+            custom_fields: mItem.custom_fields,
+          };
+          ({ error: mErr } = existingId
+            ? await tenantClient.from('members').update(safeItem).eq('organization_id', currentOrgCleanId).eq('id', existingId)
+            : await tenantClient.from('members').insert([safeItem]));
         }
+
+        if (mErr) {
+          throw new Error(mErr.message || mErr.details || `Błąd zapisu członka ${mItem.full_name} do tabeli members.`);
+        }
+      }
+
+      // 2. Aktualizacja statusu w quarantine_submissions
+      const updatePayload = {
+        decision_status: 'Zatwierdzony',
+        decision_date: now.toISOString(),
+        decision_author: user?.email || 'Administrator CRM'
+      };
+
+      const runBulkQUpdate = async (payload) => {
+        if (validUuids.length > 0) {
+          const { error } = await tenantClient.from('quarantine_submissions').update(payload).eq('organization_id', currentOrgCleanId).in('id', validUuids);
+          if (error) return error;
+        }
+        if (nonUuidIndexes.length > 0) {
+          const { error } = await tenantClient.from('quarantine_submissions').update(payload).eq('organization_id', currentOrgCleanId).in('index_number', nonUuidIndexes);
+          if (error) return error;
+        }
+        if (nonUuidEmails.length > 0) {
+          const { error } = await tenantClient.from('quarantine_submissions').update(payload).eq('organization_id', currentOrgCleanId).in('email', nonUuidEmails);
+          if (error) return error;
+        }
+        return null;
+      };
+
+      let qErr = await runBulkQUpdate(updatePayload);
+      if (qErr && (qErr.code === '42703' || qErr.code === 'PGRST204' || String(qErr.message || '').includes('column'))) {
+        qErr = await runBulkQUpdate({ decision_status: 'Zatwierdzony' });
+      }
+      if (qErr) {
+        throw new Error(qErr.message || qErr.details || 'Błąd aktualizacji statusu w kwarantannie.');
       }
 
       setLastSync(now);
@@ -2808,6 +2885,7 @@ export default function App() {
       console.error("[handleBulkApprove] Błąd zapisu do Supabase:", e);
       setCloudSyncStatus(prev => ({ ...prev, status: 'error', errorMessage: e.message }));
       setToastMessage(`Błąd masowego zatwierdzania: ${e.message || e}`);
+      await loadData({ silent: true, bypassCache: true });
     }
   }
 
