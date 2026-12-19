@@ -968,14 +968,18 @@ export function AuthProvider({ children }) {
 
     const verifiedHash = await hashPassword(cleanPassword, cleanEmail);
 
-    // Wymuszenie zmiany hasła przy pierwszym logowaniu lub po użyciu hasła tymczasowego/startowego
+    // Wymuszenie zmiany hasła przy pierwszym logowaniu lub po użyciu hasła tymczasowego/startowego.
+    // Gdy istnieje podpisana sesja JWT z jawną flagą user_metadata.must_change_password (boolean),
+    // to ona jest źródłem prawdy (tabela user_profiles może mieć jeszcze starą wartość TRUE po blokadzie RLS K-03).
+    const jwtHasExplicitMustChange =
+      typeof supabaseJwtSession?.user?.user_metadata?.must_change_password === 'boolean';
     const jwtMustChange = Boolean(supabaseJwtSession?.user?.user_metadata?.must_change_password);
     const requiresFirstChange = !isMaster && (
       matchedViaTempOrStarter ||
       isStarterPassword ||
-      jwtMustChange ||
-      status.isFirstLogin ||
-      status.mustChangePassword
+      (jwtHasExplicitMustChange
+        ? jwtMustChange
+        : (status.isFirstLogin || status.mustChangePassword))
     );
 
     // Utrwal bezpieczny skrót SHA-256 w Supabase SSOT (zanim wywołamy mostek migracyjny, aby serwer widział aktualny hash)
@@ -1114,7 +1118,14 @@ export function AuthProvider({ children }) {
             password: p1,
             data: { must_change_password: false },
           });
-          hasSupabaseJwt = !updAuthErr;
+          if (updAuthErr && /same|different from the old/i.test(String(updAuthErr.message || ''))) {
+            const { error: metaOnlyErr } = await supabase.auth.updateUser({
+              data: { must_change_password: false },
+            });
+            hasSupabaseJwt = !metaOnlyErr;
+          } else {
+            hasSupabaseJwt = !updAuthErr;
+          }
         } else {
           const bridgeRes = await bridgeProvisionSupabaseAuthUser(cleanEmail, p1);
           if (bridgeRes.provisioned) {
@@ -1492,11 +1503,21 @@ export function AuthProvider({ children }) {
         return { valid: false, revoked: true, error: msg };
       }
 
+      const jwtHasExplicitMustChange =
+        typeof activeJwtSession?.user?.user_metadata?.must_change_password === 'boolean';
+      const resolvedMustChange =
+        cleanEmail === GLOBAL_SUPERADMIN_EMAIL
+          ? false
+          : jwtHasExplicitMustChange
+            ? Boolean(activeJwtSession.user.user_metadata.must_change_password)
+            : Boolean(status.user.mustChangePassword);
+
       const sanitizedNext = sanitizeSessionUser({
         ...currentUser,
         ...status.user,
         authUserId: activeJwtSession?.user?.id || currentUser.authUserId || null,
         hasSupabaseJwt: Boolean(activeJwtSession?.access_token),
+        mustChangePassword: resolvedMustChange,
         avatarUrl: currentUser.avatarUrl || '',
         loggedAt: currentUser.loggedAt || status.user.loggedAt,
       });
