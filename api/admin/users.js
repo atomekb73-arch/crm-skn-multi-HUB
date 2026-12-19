@@ -326,7 +326,7 @@ async function syncMembershipAndSettings(
   if (cleanEmail === GLOBAL_SUPERADMIN_EMAIL) return;
 
   const isClubAdmin = role === 'admin';
-  const legacyRole = isClubAdmin ? 'CLUB_ADMIN' : 'VIEWER';
+  const legacyRole = isClubAdmin ? 'ADMIN' : 'VIEWER';
   const legacyRoleLabel = isClubAdmin ? 'Administrator koła' : 'Członek zarządu (Odczyt)';
   const nowIso = new Date().toISOString();
 
@@ -351,7 +351,7 @@ async function syncMembershipAndSettings(
             role: legacyRole,
             role_label: legacyRoleLabel,
             active: shouldBeActive,
-            source: 'rbac_admin_panel',
+            source: 'manual',
             granted_by: GLOBAL_SUPERADMIN_EMAIL,
             updated_at: new Date().toISOString(),
           })
@@ -363,7 +363,7 @@ async function syncMembershipAndSettings(
           member_name: name || cleanEmail.split('@')[0],
           role: legacyRole,
           role_label: legacyRoleLabel,
-          source: 'rbac_admin_panel',
+          source: 'manual',
           active: true,
           granted_by: GLOBAL_SUPERADMIN_EMAIL,
           updated_at: new Date().toISOString(),
