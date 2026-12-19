@@ -1113,18 +1113,71 @@ export async function fetchRbacLoginProfile(email) {
   }
 
   try {
+    // 1. Relacyjny SSOT: user_profiles + user_organization_access (dostępny po zalogowaniu JWT)
+    let relProfile = null;
+    let relClubs = [];
+    let relHasAdmin = false;
+    try {
+      const { data: upRow } = await supabase
+        .from('user_profiles')
+        .select('id, email, name, role, must_change_password, is_active')
+        .ilike('email', cleanEmail)
+        .maybeSingle();
+
+      if (upRow && upRow.id) {
+        relProfile = upRow;
+        const { data: uoaRows } = await supabase
+          .from('user_organization_access')
+          .select('organization_id, role')
+          .eq('user_id', upRow.id);
+
+        if (Array.isArray(uoaRows) && uoaRows.length > 0) {
+          relClubs = sanitizeClubs(uoaRows.map((r) => r.organization_id), cleanEmail);
+          relHasAdmin =
+            String(upRow.role || '').toLowerCase() === 'admin' ||
+            uoaRows.some((r) => ['admin', 'superadmin'].includes(String(r.role || '').toLowerCase()));
+        }
+      }
+    } catch {}
+
     const { data: rows } = await supabase
       .from('organization_settings')
       .select('organization_id, settings');
 
-    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const safeRows = Array.isArray(rows) ? rows : [];
+
+    if (relProfile && relProfile.is_active === false) {
+      return {
+        id: relProfile.id,
+        email: cleanEmail,
+        name: relProfile.name || cleanEmail.split('@')[0],
+        role: normalizeRbacRole(relProfile.role, cleanEmail),
+        mustChangePassword: Boolean(relProfile.must_change_password),
+        isActive: false,
+        clubs: [],
+      };
+    }
+
+    if (relProfile && relClubs.length > 0) {
+      return {
+        id: relProfile.id,
+        email: cleanEmail,
+        name: relProfile.name || cleanEmail.split('@')[0],
+        role: relHasAdmin ? 'admin' : normalizeRbacRole(relProfile.role, cleanEmail),
+        mustChangePassword: Boolean(relProfile.must_change_password),
+        isActive: true,
+        clubs: relClubs,
+      };
+    }
+
+    if (safeRows.length === 0) return null;
 
     let regEntry = null;
     let isDeleted = false;
     let mustChange = false;
     let hasCustomPassword = false;
 
-    for (const row of rows) {
+    for (const row of safeRows) {
       const s = row.settings && typeof row.settings === 'object' ? row.settings : {};
       if (s.rbac_deleted_users?.[cleanEmail]?.deleted) {
         isDeleted = true;
@@ -1175,7 +1228,7 @@ export async function fetchRbacLoginProfile(email) {
     const foundClubs = new Set();
     let foundName = '';
     let isBoardAdmin = false;
-    for (const row of rows) {
+    for (const row of safeRows) {
       const orgId = normalizeOrgId(row.organization_id);
       if (!orgId || orgId === 'test' || !ALL_WSKZ_ORGANIZATION_IDS.includes(orgId)) continue;
       const s = row.settings && typeof row.settings === 'object' ? row.settings : {};
