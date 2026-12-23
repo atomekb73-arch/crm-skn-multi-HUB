@@ -2812,14 +2812,24 @@ export default function App() {
       });
 
       for (const mItem of membersToUpsert) {
-        const { data: ex } = await tenantClient
+        const { data: exByIdx } = await tenantClient
           .from('members')
           .select('id')
           .eq('organization_id', currentOrgCleanId)
           .eq('index_number', mItem.index_number)
           .limit(1);
 
-        const existingId = ex?.[0]?.id || null;
+        let existingId = exByIdx?.[0]?.id || null;
+        if (!existingId && mItem.email && mItem.email.includes('@')) {
+          const { data: exByEmail } = await tenantClient
+            .from('members')
+            .select('id')
+            .eq('organization_id', currentOrgCleanId)
+            .ilike('email', mItem.email)
+            .limit(1);
+          existingId = exByEmail?.[0]?.id || null;
+        }
+
         let { error: mErr } = existingId
           ? await tenantClient.from('members').update(mItem).eq('organization_id', currentOrgCleanId).eq('id', existingId)
           : await tenantClient.from('members').insert([mItem]);
