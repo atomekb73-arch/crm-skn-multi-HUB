@@ -283,7 +283,7 @@ BEGIN
       )
         AND up.is_active = TRUE
         AND public.normalize_crm_org_id(uoa.organization_id) = v_org
-        AND lower(coalesce(uoa.role, up.role, 'user')) IN ('admin', 'superadmin')
+        AND lower(coalesce(uoa.role::text, up.role::text, 'user')) IN ('admin', 'superadmin')
     ) INTO v_ok;
     IF v_ok THEN RETURN TRUE; END IF;
   END IF;
