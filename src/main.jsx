@@ -8,6 +8,9 @@ import { OrgProvider } from './context/OrgContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { AcademicYearProvider } from './context/AcademicYearContext';
 import { AlertTriangle, RefreshCw, Trash2 } from 'lucide-react';
+import { startAppVersionWatcher } from './utils/versionWatcher';
+
+startAppVersionWatcher();
 
 class RootErrorBoundary extends React.Component {
   constructor(props) {

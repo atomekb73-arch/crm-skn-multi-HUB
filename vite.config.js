@@ -193,11 +193,33 @@ function vercelApiDevPlugin() {
 export default defineConfig(({ mode }) => {
   const isProd = mode === 'production'
 
+  const buildVersion = isProd
+    ? `${(process.env.VERCEL_GIT_COMMIT_SHA || 'build').slice(0, 8)}-${Date.now()}`
+    : `dev-${Date.now()}`;
+
+  const emitBuildVersionPlugin = {
+    name: 'emit-build-version-json',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({
+          version: buildVersion,
+          builtAt: new Date().toISOString(),
+        }),
+      });
+    },
+  };
+
   return {
+    define: {
+      __APP_BUILD_VERSION__: JSON.stringify(buildVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),
       vercelApiDevPlugin(),
+      emitBuildVersionPlugin,
     ],
 
     build: {
