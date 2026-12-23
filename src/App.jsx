@@ -3432,7 +3432,25 @@ export default function App() {
     } catch {}
   }
 
-  const pendingCount = quarantine.length;
+  const pendingCount = useMemo(() => {
+    const activeEmails = new Set();
+    const activeIndexes = new Set();
+    (Array.isArray(members) ? members : []).forEach((m) => {
+      if (m.isArchived || m.status === 'archived') return;
+      if (m.email) activeEmails.add(String(m.email).toLowerCase().trim());
+      const cleanIdx = String(m.index || m.nrIndeksu || '').replace(/\D/g, '').replace(/^0+/, '').trim();
+      if (cleanIdx) activeIndexes.add(cleanIdx);
+    });
+    return (Array.isArray(quarantine) ? quarantine : []).filter((q) => {
+      const qEmail = q.email ? String(q.email).toLowerCase().trim() : '';
+      const qIdx = String(q.index || q.nrIndeksu || '').replace(/\D/g, '').replace(/^0+/, '').trim();
+      const existsInMembers =
+        (qEmail && activeEmails.has(qEmail)) ||
+        (qIdx && activeIndexes.has(qIdx));
+      const isApproved = q.statusWeryfikacji === 'Zatwierdzony' || q.status === 'active' || q.isApproved;
+      return !existsInMembers && !isApproved;
+    }).length;
+  }, [quarantine, members]);
   const activeMembersCount = members.filter(isMemberActive).length;
 
   const [meetingsMobileMeta, setMeetingsMobileMeta] = useState(() => ({

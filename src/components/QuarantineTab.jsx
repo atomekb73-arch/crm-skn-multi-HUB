@@ -1570,11 +1570,26 @@ export default function QuarantineTab({
                     <tr>
                       <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
                         <UserCheck size={32} className="mx-auto mb-2 text-slate-300 print:hidden" />
-                        {dupeFilter === 'dupes'
-                          ? 'Brak duplikatów w Kwarantannie'
-                          : dupeFilter === 'unique'
-                          ? 'Brak unikalnych zgłoszeń w Kwarantannie'
-                          : 'Wszystkie zgłoszenia zostały przetworzone'}
+                        {dupeFilter === 'dupes' ? (
+                          'Brak duplikatów w Kwarantannie'
+                        ) : dupeFilter === 'unique' ? (
+                          'Brak unikalnych zgłoszeń w Kwarantannie'
+                        ) : academicYearFilter !== 'all' && pendingCount > 0 ? (
+                          <div className="flex flex-col items-center gap-2">
+                            <span>
+                              Brak oczekujących zgłoszeń w roku <strong className="text-slate-600">{academicYearFilter}</strong> — ale masz jeszcze <strong className="text-amber-600">{pendingCount}</strong> oczekujących w innych latach akademickich.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setAcademicYearFilter('all')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+                            >
+                              Pokaż wszystkie lata ({pendingCount})
+                            </button>
+                          </div>
+                        ) : (
+                          'Wszystkie zgłoszenia zostały przetworzone'
+                        )}
                       </td>
                     </tr>
                   )}
