@@ -35,6 +35,7 @@ import {
   Copy,
 } from 'lucide-react';
 import { formatPhone, formatEmail, splitEmails, maskSingleEmail } from '../utils/rodoMasking';
+import ContactChannelIcons from './ContactChannelIcons';
 import EditMemberModal from './EditMemberModal';
 import WelcomeMailModal from './WelcomeMailModal';
 import Modal from './ui/Modal';
@@ -1504,7 +1505,7 @@ export default function QuarantineTab({
                     {/* 3. Student / E-mail (Print: 40%) */}
                     <th
                       onClick={() => handleSort('fullName')}
-                      className="px-2 sm:px-4 min-w-0 sm:min-w-[200px] py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:w-[40%] print:min-w-0"
+                      className="px-2 sm:px-3 min-w-0 sm:w-64 lg:w-72 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:w-[40%] print:min-w-0"
                     >
                       <div className="flex items-center gap-1">
                         <span>Student / E-mail</span>
@@ -1515,7 +1516,7 @@ export default function QuarantineTab({
                     {/* 4. Nr Indeksu (Print: 15%) */}
                     <th
                       onClick={() => handleSort('index')}
-                      className="w-16 sm:w-28 px-1 sm:px-2 py-2.5 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:w-[15%] print:min-w-0 print:text-center"
+                      className="w-16 sm:w-24 px-1 sm:px-2 py-2.5 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:w-[15%] print:min-w-0 print:text-center"
                     >
                       <div className="flex items-center justify-center gap-1">
                         <span>Indeks</span>
@@ -1526,12 +1527,20 @@ export default function QuarantineTab({
                     {/* 5. Kierunek / Rok (Print: 25%) */}
                     <th
                       onClick={() => handleSort('field')}
-                      className="hidden lg:table-cell px-3 min-w-[160px] py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:table-cell print:w-[25%] print:min-w-0"
+                      className="hidden lg:table-cell px-3 lg:w-44 py-2.5 text-xs font-semibold text-slate-500 uppercase tracking-wide cursor-pointer hover:bg-slate-100/80 transition-colors group print:table-cell print:w-[25%] print:min-w-0"
                     >
                       <div className="flex items-center gap-1">
                         <span>Kierunek / Rok</span>
                         <span className="print:hidden no-print">{renderSortIcon('field')}</span>
                       </div>
+                    </th>
+
+                    {/* Hidden on Print: Kanały komunikacji */}
+                    <th
+                      className="hidden xl:table-cell w-24 px-2 py-2.5 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide print:hidden no-print"
+                      title="Kanały komunikacji: WhatsApp, E-mail, Komunikatory wideo"
+                    >
+                      Kanały
                     </th>
 
                     {/* Hidden on Print: Zgody */}
@@ -1559,7 +1568,7 @@ export default function QuarantineTab({
                 <tbody className="divide-y divide-slate-100">
                   {sortedQuarantine.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                      <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
                         <UserCheck size={32} className="mx-auto mb-2 text-slate-300 print:hidden" />
                         {dupeFilter === 'dupes'
                           ? 'Brak duplikatów w Kwarantannie'
@@ -1704,7 +1713,7 @@ export default function QuarantineTab({
                         </td>
 
                         {/* 4. Nr Indeksu (Print: 15%) */}
-                        <td className="w-16 sm:w-28 px-1 sm:px-2 py-2.5 text-slate-700 font-mono font-medium text-xs align-middle text-center print:w-[15%] print:min-w-0 print:text-center print:font-bold print:text-slate-900">
+                        <td className="w-16 sm:w-24 px-1 sm:px-2 py-2.5 text-slate-700 font-mono font-medium text-xs align-middle text-center print:w-[15%] print:min-w-0 print:text-center print:font-bold print:text-slate-900">
                           {(q.index || q.nrIndeksu || q.cleanIndex) ? (
                             (q.index || q.nrIndeksu || q.cleanIndex)
                           ) : (
@@ -1722,11 +1731,19 @@ export default function QuarantineTab({
                         </td>
 
                         {/* 5. Kierunek / Rok (Print: 25%) */}
-                        <td className="hidden lg:table-cell px-3 py-2.5 text-xs text-slate-600 whitespace-normal break-words leading-snug align-middle text-left min-w-[160px] print:table-cell print:w-[25%] print:min-w-0 print:text-[8pt] print:text-slate-900">
+                        <td className="hidden lg:table-cell px-3 py-2.5 text-xs text-slate-600 whitespace-normal break-words leading-snug align-middle text-left lg:w-44 print:table-cell print:w-[25%] print:min-w-0 print:text-[8pt] print:text-slate-900">
                           <div className="font-medium text-slate-900 print:text-[8pt]">{q.field || q.kierunek || '—'}</div>
                           {(q.year || q.rokStudiow) && (
                             <div className="print-subtext text-[11px] text-slate-500 mt-0.5">{q.year || q.rokStudiow}</div>
                           )}
+                        </td>
+
+                        {/* Hidden on Print: Kanały komunikacji */}
+                        <td className="hidden xl:table-cell w-24 px-2 py-2.5 align-middle text-center whitespace-nowrap print:hidden no-print">
+                          <ContactChannelIcons
+                            record={q}
+                            fallbackEmailConsent={Boolean(q.zgodyOk || q.zgody || q.consentStatus === 'Zgody OK')}
+                          />
                         </td>
 
                         {/* Hidden on Print: Zgody */}

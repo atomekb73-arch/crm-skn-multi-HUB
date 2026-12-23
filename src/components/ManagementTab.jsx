@@ -34,6 +34,7 @@ import {
   Copy,
 } from 'lucide-react';
 import { formatPhone, formatEmail, splitEmails, maskSingleEmail } from '../utils/rodoMasking';
+import ContactChannelIcons from './ContactChannelIcons';
 import { VectorRingIndicator } from './VectorIcons';
 import { calcFrequency, getFrequencyBadge, getCertificateStatus, getRecordKey } from '../utils/helpers';
 import { calculateCurrentStudyYear } from '../utils/academicYear';
@@ -1340,13 +1341,14 @@ export default function ManagementTab({
                 </div>
               </th>
 
-              {/* Hidden on Print: Mailing Consent */}
+              {/* Hidden on Print: Kanały komunikacji (WhatsApp / E-mail / Wideo) */}
               <th
                 onClick={() => handleSort('mailingConsent')}
-                className="hidden xl:table-cell w-16 px-2 py-2.5 text-xs font-bold text-slate-800 uppercase tracking-wider cursor-pointer hover:bg-slate-300/60 transition-colors group text-center bg-slate-200/90 backdrop-blur-xs print:hidden"
+                className="hidden xl:table-cell w-24 px-2 py-2.5 text-xs font-bold text-slate-800 uppercase tracking-wider cursor-pointer hover:bg-slate-300/60 transition-colors group text-center bg-slate-200/90 backdrop-blur-xs print:hidden"
+                title="Kanały komunikacji: WhatsApp, E-mail, Komunikatory wideo"
               >
                 <div className="flex items-center justify-center gap-1">
-                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">Mailing</span>
+                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">Kanały</span>
                   <span className="shrink-0">{renderSortIcon('mailingConsent')}</span>
                 </div>
               </th>
@@ -1713,17 +1715,9 @@ export default function ManagementTab({
                     </span>
                   </td>
 
-                  {/* Hidden on Print: Mailing Consent */}
-                  <td className="hidden xl:table-cell w-16 px-2 py-2.5 text-center align-middle whitespace-nowrap print:hidden">
-                    {hasMailingConsent(m) ? (
-                      <span className="inline-flex items-center justify-center text-emerald-600" title="Zgoda na mailing udzielona (Zgoda na mailing)">
-                        <Check size={15} strokeWidth={2.5} />
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center justify-center text-slate-400" title="Brak zgody na mailing (Brak zgody)">
-                        <X size={14} strokeWidth={2.2} />
-                      </span>
-                    )}
+                  {/* Hidden on Print: Kanały komunikacji (WhatsApp / E-mail / Wideo) */}
+                  <td className="hidden xl:table-cell w-24 px-2 py-2.5 text-center align-middle whitespace-nowrap print:hidden">
+                    <ContactChannelIcons record={m} fallbackEmailConsent={hasMailingConsent(m)} />
                   </td>
 
                   {/* Hidden on Print: Akcje / Menu Option Button */}
