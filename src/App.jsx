@@ -2146,6 +2146,7 @@ export default function App() {
           field_of_study: updatedMember.field || updatedMember.kierunek || 'Psychologia',
           study_year: updatedMember.year || updatedMember.rokStudiow || 'Rok 1',
           activity_status: targetStatusWeryfikacji || 'Aktywny',
+          mailing_consent: Boolean(updatedMember.mailingConsent),
           custom_fields: {
             ...(updatedMember.custom_fields || {}),
             notatki: updatedMember.notes || updatedMember.notatki || '',
@@ -2166,14 +2167,15 @@ export default function App() {
         if (updatedMember.currentSemester || updatedMember.current_semester) memberPayload.current_semester = Number(updatedMember.currentSemester || updatedMember.current_semester);
         if (updatedMember.academicStatus || updatedMember.academic_status) memberPayload.academic_status = String(updatedMember.academicStatus || updatedMember.academic_status);
 
-        let query = supabase.from('members').update(memberPayload).eq('organization_id', currentOrgCleanId);
+        const tenantClient = getSupabaseForOrg(currentOrgCleanId);
+        let query = tenantClient.from('members').update(memberPayload).eq('organization_id', currentOrgCleanId);
         if (isValidUUID(updatedMember.supabaseId || updatedMember.id)) {
           query = query.eq('id', updatedMember.supabaseId || updatedMember.id);
         } else if (rawIndex) {
           query = query.eq('index_number', rawIndex);
         }
         let { error } = await query;
-        if (error && (error.code === '42703' || String(error.message || '').includes('column'))) {
+        if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('column'))) {
           // Fallback w przypadku braku dedykowanych kolumn SQL: zachowaj dane w custom_fields
           const safePayload = {
             organization_id: currentOrgCleanId,
@@ -2185,7 +2187,7 @@ export default function App() {
             activity_status: memberPayload.activity_status,
             custom_fields: memberPayload.custom_fields
           };
-          let retryQuery = supabase.from('members').update(safePayload).eq('organization_id', currentOrgCleanId);
+          let retryQuery = tenantClient.from('members').update(safePayload).eq('organization_id', currentOrgCleanId);
           if (isValidUUID(updatedMember.supabaseId || updatedMember.id)) {
             retryQuery = retryQuery.eq('id', updatedMember.supabaseId || updatedMember.id);
           } else if (rawIndex) {
@@ -2201,10 +2203,11 @@ export default function App() {
         }
 
         if (rawIndex) {
-          await supabase.from('quarantine_submissions').update({
+          await tenantClient.from('quarantine_submissions').update({
             decision_status: 'Zatwierdzony',
             decision_date: new Date().toISOString(),
-            decision_author: 'Administrator CRM'
+            decision_author: user?.email || 'Administrator CRM',
+            custom_fields: memberPayload.custom_fields
           }).eq('organization_id', currentOrgCleanId).eq('index_number', rawIndex);
         }
       }

@@ -17,7 +17,10 @@ export function parseContactChannels(record, { fallbackEmailConsent = false } = 
       ? record.contact_channels_raw
       : '';
 
-  const hasExplicitChannels = (Array.isArray(rawList) && rawList.length > 0) || Boolean(rawStr.trim());
+  const hasExplicitChannels =
+    cf.contact_channels_explicit === true ||
+    (Array.isArray(rawList) && rawList.length > 0) ||
+    Boolean(rawStr.trim());
   const normalizedJoined = (
     Array.isArray(rawList) && rawList.length > 0
       ? rawList.join(' | ')

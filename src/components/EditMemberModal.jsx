@@ -30,6 +30,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { VectorRingIndicator } from './VectorIcons';
+import { parseContactChannels } from './ContactChannelIcons';
 import {
   calculateCategorizedFrequency,
   calculateMemberStats,
@@ -73,6 +74,8 @@ export default function EditMemberModal({
   const [aliases, setAliases] = useState('');
   const [status, setStatus] = useState('active');
   const [mailingConsent, setMailingConsent] = useState(false);
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
+  const [videoConsent, setVideoConsent] = useState(false);
   const [attendanceFilter, setAttendanceFilter] = useState('all'); // 'all' | 'attended' | 'absent'
   const [meetingYearFilter, setMeetingYearFilter] = useState('current'); // 'current' | 'all' | academic year ID
 
@@ -131,7 +134,10 @@ export default function EditMemberModal({
       const hasConsent =
         member.zgodaNaMailing === 'Zgoda na mailing' ||
         (member.mailingConsent === true && member.zgodaNaMailing !== 'Brak zgody' && member.consentStatus !== 'Brak zgody');
-      setMailingConsent(Boolean(hasConsent));
+      const parsedChannels = parseContactChannels(member, { fallbackEmailConsent: hasConsent });
+      setMailingConsent(Boolean(parsedChannels.email));
+      setWhatsappConsent(Boolean(parsedChannels.whatsapp));
+      setVideoConsent(Boolean(parsedChannels.video));
     }
   }, [member]);
 
@@ -157,6 +163,12 @@ export default function EditMemberModal({
               const customNotes = data.custom_fields?.notatki || data.custom_fields?.notes;
               if (customNotes) {
                 setNotes(customNotes);
+              }
+              if (data.custom_fields && (data.custom_fields.contact_channels_explicit === true || Array.isArray(data.custom_fields.contact_channels) || data.custom_fields.contact_channels_raw)) {
+                const dbChannels = parseContactChannels(data, { fallbackEmailConsent: Boolean(data.mailing_consent) });
+                setMailingConsent(Boolean(dbChannels.email));
+                setWhatsappConsent(Boolean(dbChannels.whatsapp));
+                setVideoConsent(Boolean(dbChannels.video));
               }
             }
           })
@@ -572,6 +584,19 @@ export default function EditMemberModal({
 
     const saveFn = onSaveMember || onSave;
     if (typeof saveFn === 'function') {
+      const nextContactChannels = [];
+      if (mailingConsent) nextContactChannels.push('E-mail');
+      if (whatsappConsent) nextContactChannels.push('WhatsApp');
+      if (videoConsent) nextContactChannels.push('Komunikatory wideo (Teams / Zoom / Google Meet)');
+
+      const mergedCustomFields = {
+        ...(member.custom_fields || {}),
+        ...(memberDetails?.custom_fields || {}),
+        contact_channels: nextContactChannels,
+        contact_channels_raw: nextContactChannels.join(', '),
+        contact_channels_explicit: true,
+      };
+
       saveFn({
         ...member,
         fullName: cleanFullName,
@@ -610,6 +635,8 @@ export default function EditMemberModal({
         consent: mailingConsent,
         zgoda: mailingConsent,
         consentStatus: mailingConsent ? 'Zgody OK' : 'Brak zgody',
+        custom_fields: mergedCustomFields,
+        contact_channels: nextContactChannels,
         notatki: notes,
         notes: notes,
       });
@@ -1041,18 +1068,43 @@ export default function EditMemberModal({
                   </select>
                 </div>
 
-                <div className="flex items-center pt-5">
-                  <label htmlFor="edit-member-mailing" className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
-                    <input
-                      id="edit-member-mailing"
-                      name="mailingConsent"
-                      type="checkbox"
-                      checked={mailingConsent}
-                      onChange={e => setMailingConsent(e.target.checked)}
-                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-300 border-slate-300 cursor-pointer"
-                    />
-                    <span className="font-semibold text-xs">Zgoda na e-mail</span>
-                  </label>
+                <div className="space-y-1.5 pt-1">
+                  <span className="block text-[11px] font-semibold text-slate-500">Zgody na kanały komunikacji</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <label htmlFor="edit-member-mailing" className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                      <input
+                        id="edit-member-mailing"
+                        name="mailingConsent"
+                        type="checkbox"
+                        checked={mailingConsent}
+                        onChange={e => setMailingConsent(e.target.checked)}
+                        className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-300 border-slate-300 cursor-pointer"
+                      />
+                      <span className="font-semibold text-xs">E-mail</span>
+                    </label>
+                    <label htmlFor="edit-member-whatsapp" className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                      <input
+                        id="edit-member-whatsapp"
+                        name="whatsappConsent"
+                        type="checkbox"
+                        checked={whatsappConsent}
+                        onChange={e => setWhatsappConsent(e.target.checked)}
+                        className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-300 border-slate-300 cursor-pointer"
+                      />
+                      <span className="font-semibold text-xs">WhatsApp</span>
+                    </label>
+                    <label htmlFor="edit-member-video" className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                      <input
+                        id="edit-member-video"
+                        name="videoConsent"
+                        type="checkbox"
+                        checked={videoConsent}
+                        onChange={e => setVideoConsent(e.target.checked)}
+                        className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-300 border-slate-300 cursor-pointer"
+                      />
+                      <span className="font-semibold text-xs">Wideo</span>
+                    </label>
+                  </div>
                 </div>
               </div>
 
